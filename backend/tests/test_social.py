@@ -110,7 +110,9 @@ async def test_profile_requires_both_members_and_explicit_owned_cards(people):
     async with AsyncSessionLocal() as db:
         db.add(UserBlock(blocker_id=a, blocked_user_id=b))
         await db.commit()
-    assert (await c.get(url, headers=auth(b))).status_code == 404
+    # Shadow block: only the blocker loses access; the blocked person sees no change.
+    assert (await c.get(f"{room}/profiles/{b}", headers=auth(a))).status_code == 404
+    assert (await c.get(url, headers=auth(b))).is_success
 
 
 async def test_chat_access_order_retry_read_and_moderation(people):
@@ -163,6 +165,34 @@ async def test_chat_access_order_retry_read_and_moderation(people):
     assert (await c.delete(room, headers=auth(b))).is_success
     assert (await c.get(url, headers=auth(b))).status_code == 403
     assert (await c.post(url, json=msg, headers=auth(b))).status_code == 403
+
+
+async def test_chat_block_is_one_directional_and_reversible(people):
+    c, a, b, _, room, _ = people
+    url = room + "/chat"
+
+    async def say(uid, content):
+        body = {"clientId": str(uuid4()), "content": content}
+        assert (await c.post(url, json=body, headers=auth(uid))).is_success
+
+    async def seen(uid):
+        return [m["content"] for m in (await c.get(url, headers=auth(uid))).json()]
+
+    async def unread(uid):
+        return (await c.get("rooms", headers=auth(uid))).json()[0]["chatUnread"]
+
+    await say(a, "a1")
+    await say(b, "b1")
+    blocked = await c.post("safety/blocks", json={"blockedUserId": str(b)}, headers=auth(a))
+    assert blocked.is_success
+    await say(b, "b2")
+    assert await seen(a) == ["a1"]
+    assert not await unread(a)
+    await say(a, "a2")
+    assert await seen(b) == ["a2", "b2", "b1", "a1"]
+    assert await unread(b)
+    assert (await c.delete(f"safety/blocks/{b}", headers=auth(a))).is_success
+    assert await seen(a) == ["a2", "b2", "b1", "a1"]
 
 
 async def test_socket_notifies_after_commit_and_revokes_on_leave(people, monkeypatch):

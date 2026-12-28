@@ -371,7 +371,7 @@ export function ProfileScreen() {
     }
     const ok = await confirm({
       title: '차단을 해제할까요?',
-      message: `${nickname}님의 차단을 해제하면 서로의 꿈카드와 댓글을 다시 볼 수 있어요.`,
+      message: `${nickname}님의 차단을 해제하면 이 사용자의 꿈카드, 댓글, 채팅, 프로필을 다시 볼 수 있어요.`,
       confirmText: '차단 해제',
     });
     if (!ok) {

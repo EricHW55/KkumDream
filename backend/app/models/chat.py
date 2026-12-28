@@ -48,12 +48,10 @@ def visible_messages(uid: UUID):
 
     from app.models.safety import UserBlock
 
+    # One-directional (shadow block): the blocked person must not notice.
     return (
         ChatMessage.hidden_at.is_(None),
         ChatMessage.sender_id.not_in(
             select(UserBlock.blocked_user_id).where(UserBlock.blocker_id == uid)
-        ),
-        ChatMessage.sender_id.not_in(
-            select(UserBlock.blocker_id).where(UserBlock.blocked_user_id == uid)
         ),
     )

@@ -17,7 +17,7 @@ from app.schemas.base import ApiModel
 from app.schemas.dream import DreamDesign
 from app.services.billing_service import has_active_pass
 from app.services.room_service import _parse_room_id, _require_group_member
-from app.services.safety_service import is_blocked_between
+from app.services.safety_service import blocked_user_ids_for
 
 router = APIRouter()
 Actor = Annotated[UUID, Depends(current_user_id)]
@@ -89,7 +89,8 @@ async def member_profile(room_id: str, target: UUID, session: DB, uid: Actor) ->
     room = _parse_room_id(room_id)
     await _require_group_member(session, room, uid)
     await _require_group_member(session, room, target)
-    if await is_blocked_between(session, uid, target):
+    # One-directional (shadow block): the blocked person must not notice.
+    if target in await blocked_user_ids_for(session, uid):
         raise NotFoundError()
     return await profile(session, target)
 
