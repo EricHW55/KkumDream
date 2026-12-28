@@ -2,6 +2,8 @@ import asyncio
 from functools import lru_cache
 
 import replicate
+from replicate.exceptions import ReplicateError
+from replicate.prediction import Prediction
 
 from app.core.config import settings
 
@@ -11,6 +13,9 @@ REPLICATE_IMAGE_COSTS = {
 DEFAULT_IMAGE_TEXTURE = "oil_pastel"
 # The worker makes one image at a time, so a stuck generation would hold up every other card.
 IMAGE_TIMEOUT_SECONDS = 120
+# Below $5 of credit Replicate accepts one request every 10 seconds.
+RATE_LIMIT_WAIT_SECONDS = 11
+RATE_LIMIT_TRIES = 6
 IMAGE_TEXTURE_GUIDES = {
     "watercolor": (
         "transparent watercolor material with translucent layered washes, "
@@ -46,9 +51,8 @@ async def generate_image_url(image_prompt: str, image_texture: str | None = None
         return "mock://dream-image"
 
     final_prompt = apply_image_texture_prompt(image_prompt, image_texture)
-    prediction = await _replicate_client().models.predictions.async_create(
-        settings.replicate_flux_model,
-        input={
+    prediction = await _create_prediction(
+        {
             "prompt": final_prompt,
             "go_fast": True,
             "num_outputs": 1,
@@ -58,7 +62,7 @@ async def generate_image_url(image_prompt: str, image_texture: str | None = None
             "output_format": "webp",
             "output_quality": 90,
             "disable_safety_checker": False,
-        },
+        }
     )
     try:
         async with asyncio.timeout(IMAGE_TIMEOUT_SECONDS):
@@ -76,6 +80,19 @@ async def generate_image_url(image_prompt: str, image_texture: str | None = None
     if isinstance(output, list):
         return str(output[0])
     return str(output)
+
+
+async def _create_prediction(model_input: dict) -> Prediction:
+    # The Replicate client never retries a POST. A 429 made nothing, so trying again is free.
+    for tries_left in reversed(range(RATE_LIMIT_TRIES)):
+        try:
+            return await _replicate_client().models.predictions.async_create(
+                settings.replicate_flux_model, input=model_input
+            )
+        except ReplicateError as exc:
+            if exc.status != 429 or not tries_left:
+                raise
+            await asyncio.sleep(RATE_LIMIT_WAIT_SECONDS)
 
 
 # A new async client per image would leave its connection open for good.
