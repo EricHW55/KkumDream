@@ -1,8 +1,12 @@
+import asyncio
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID
 
-import httpx
 from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile, status
+from google.auth.exceptions import GoogleAuthError, TransportError
+from google.auth.transport.requests import Request as GoogleAuthRequest
+from google.oauth2 import id_token as google_id_token
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import current_user_id, db_session
@@ -117,7 +121,7 @@ async def upload_profile_image(
         )
     if len(image_bytes) > 5 * 1024 * 1024:
         raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            status_code=413,
             detail="프로필 이미지는 5MB 이하로 업로드해주세요.",
         )
 
@@ -131,33 +135,33 @@ async def upload_profile_image(
     return UserOut.model_validate(user)
 
 
-async def _verify_google_id_token(id_token: str) -> dict[str, str]:
+async def _verify_google_id_token(id_token: str) -> dict[str, Any]:
     try:
-        async with httpx.AsyncClient(timeout=5.0) as client:
-            response = await client.get(
-                "https://oauth2.googleapis.com/tokeninfo",
-                params={"id_token": id_token},
-            )
-    except httpx.HTTPError as exc:
+        # Checks signature, expiry, issuer and audience against Google's public keys.
+        data = await asyncio.to_thread(
+            google_id_token.verify_oauth2_token,
+            id_token,
+            GoogleAuthRequest(),
+            settings.google_web_client_id or None,
+            clock_skew_in_seconds=10,
+        )
+    except TransportError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Could not verify Google token",
         ) from exc
-
-    if response.status_code != 200:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid Google token")
-
-    data = response.json()
-    if settings.google_web_client_id and data.get("aud") != settings.google_web_client_id:
+    except (ValueError, GoogleAuthError) as exc:
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Google token audience does not match this app",
-        )
-    if data.get("email_verified") not in {"true", True}:
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid Google token"
+        ) from exc
+
+    if data.get("email_verified") is not True:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Google email is not verified",
         )
     if not data.get("sub") or not data.get("email"):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Incomplete Google token")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Incomplete Google token"
+        )
     return data

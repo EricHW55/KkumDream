@@ -1,7 +1,10 @@
+import logging
 from functools import lru_cache
 
 from pydantic import Field, computed_field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+logger = logging.getLogger(__name__)
 
 
 class Settings(BaseSettings):
@@ -123,6 +126,10 @@ class Settings(BaseSettings):
         if missing:
             joined = ", ".join(missing)
             raise RuntimeError(f"Production settings are incomplete: {joined}")
+        if not self.google_web_client_id:
+            logger.error(
+                "GOOGLE_WEB_CLIENT_ID is not set: Google sign-in accepts tokens issued to any app"
+            )
 
 
 @lru_cache

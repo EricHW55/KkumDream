@@ -109,12 +109,12 @@ async def verify_purchase(
         sub = await billing_service.apply_verified_status(
             session, user_id, payload.purchase_token, verified
         )
-    except BillingConfigError:
+    except BillingConfigError as exc:
         logger.exception("Billing not configured")
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail="Billing unavailable")
-    except BillingVerificationError:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail="Billing unavailable") from exc
+    except BillingVerificationError as exc:
         logger.warning("Purchase verification failed", exc_info=True)
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="Could not verify purchase")
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="Could not verify purchase") from exc
     return _entitlement_out(sub)
 
 
@@ -139,10 +139,10 @@ async def receive_rtdn(
     bearer = authorization.removeprefix("Bearer ")
     try:
         await asyncio.to_thread(billing_service.verify_pubsub_token, bearer)
-    except BillingConfigError:
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail="RTDN not configured")
-    except (BillingVerificationError, ValueError):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="Invalid OIDC token")
+    except BillingConfigError as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail="RTDN not configured") from exc
+    except (BillingVerificationError, ValueError) as exc:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="Invalid OIDC token") from exc
 
     notification = _decode_notification(envelope.message.data)
     if notification is None:
@@ -200,10 +200,10 @@ async def receive_rtdn(
         updated = await billing_service.refresh_subscription_by_token(
             session, purchase_token, notification_type
         )
-    except BillingVerificationError:
+    except BillingVerificationError as exc:
         # Transient Play API failure: let Pub/Sub retry.
         logger.warning("RTDN re-verification failed", exc_info=True)
-        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Retry")
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Retry") from exc
 
     if updated is None:
         logger.info("RTDN for unknown purchase token; acked")
