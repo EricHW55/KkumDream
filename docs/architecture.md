@@ -9,7 +9,7 @@ React Native app
       -> AI text provider
       -> ai_generation_jobs table
   -> Image worker
-      -> Replicate FLUX schnell
+      -> Replicate P-Image-Ideogram
       -> Cloudflare R2
       -> FastAPI DB update
   -> Firebase Cloud Messaging

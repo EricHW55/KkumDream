@@ -92,8 +92,8 @@ STORY_LENGTH_GUIDES = {
     LENGTH_SHORT: {
         "label": "concise",
         "instruction": (
-            "story: 160-300 Korean characters. Keep only the clearest dream "
-            "scene, action, and concrete sensory detail."
+            "story: 6-8 sentences, 160-300 Korean characters. Keep only the "
+            "clearest dream scene, action, and concrete sensory detail."
         ),
         "max_chars": 340,
         "max_tokens": 1300,
@@ -101,8 +101,9 @@ STORY_LENGTH_GUIDES = {
     LENGTH_STANDARD: {
         "label": "balanced",
         "instruction": (
-            "story: 300-600 Korean characters. Connect the dream naturally "
-            "without making it a long fantasy plot."
+            "story: 13-16 sentences, 300-600 Korean characters. Slow down inside "
+            "the dream's own moments with what can be seen, heard, and touched, "
+            "without adding new plot."
         ),
         "max_chars": 660,
         "max_tokens": 1700,
@@ -110,8 +111,9 @@ STORY_LENGTH_GUIDES = {
     LENGTH_LONG: {
         "label": "rich",
         "instruction": (
-            "story: 600-900 Korean characters. Let the scene breathe with "
-            "more sensory detail while keeping the user's original sequence visible."
+            "story: 22-26 sentences, 600-900 Korean characters. Let each scene "
+            "breathe with more sensory detail while keeping the user's original "
+            "sequence visible."
         ),
         "max_chars": 940,
         "max_tokens": 2200,
@@ -166,10 +168,8 @@ CREATE_DREAM_CARD_TOOL = {
             "imageScene": {
                 "type": "string",
                 "description": (
-                    "English visual scene only, 35-75 words, no style terms. "
-                    "Describe one place, named roles, gender/age cues when "
-                    "present, the exact visual action, who does it to whom, "
-                    "and 2-4 concrete supporting details."
+                    "English visual scene for an illustrator who has not read "
+                    "the memo, 40-70 words, following the format of the examples."
                 ),
             },
         },
@@ -190,32 +190,12 @@ Never mention AI, prompts, tools, JSON, policies, or image generation to the use
 Use the create_dream_card tool exactly once.
 """.strip()
 
-# Single unified art style for every card. Lead the final prompt with the medium
-# so flux locks onto "hand-drawn" instead of drifting toward a photo. Moods only
-# tint palette/atmosphere; they must never change the medium or rendering style.
-IMAGE_STYLE_PREFIX = "A hand-drawn storybook illustration"
-IMAGE_STYLE_GUIDE = """
-drawn by hand on grainy textured art paper, gentle muted color palette, naive
-children's picture-book art, rounded hand-painted shapes, imperfect hand-made
-linework, soft diffuse overcast light, cozy and emotionally warm, clear focal
-subject, mobile card thumbnail friendly, absolutely not a photograph, not
-photorealistic, not a 3D render, not CGI, not anime, no glossy reflections, no
-camera bokeh, no realistic skin or fabric texture
-""".replace("\n", " ").strip()
-IMAGE_WORLD_BUILDING_GUIDE = """
-turn the dream memo into a layered emotional situation rather than isolated
-symbols; show a small believable world with foreground, midground, and background
-details; include several relevant objects, environmental clues, and a clear path
-for the eye to travel; prefer poetic visual metaphor, scale contrast, and
-atmosphere over literal diagram-like explanation; keep the scene readable and not
-cluttered
-""".replace("\n", " ").strip()
-IMAGE_ACTION_FIDELITY_GUIDE = """
-keep the user's core visual action unambiguous; preserve character roles, gender
-cues, and who is touching or holding what; avoid vague words like someone or
-another person when ownership matters; show tense physical contact only as
-non-graphic, non-sexual, no-injury body language
-""".replace("\n", " ").strip()
+# The image model draws whatever is named here, so describe the picture and leave out
+# instructions, negatives, and anything that could fight the mood or the chosen texture.
+IMAGE_STYLE_GUIDE = (
+    "Simple rounded picture-book shapes, loose uneven hand-drawn outlines, soft matte "
+    "colors, one clear focal point, square composition"
+)
 # Keep each mood to palette + atmosphere ONLY, so the hand-drawn medium stays
 # identical across moods and just the feeling shifts.
 MOOD_IMAGE_GUIDES = {
@@ -229,10 +209,10 @@ MOOD_IMAGE_GUIDES = {
     ),
     MOOD_SCARY: (
         "softly eerie atmosphere with moonlit shadows and a cool muted palette, "
-        "gentle suspense, no gore, no violence"
+        "gentle suspense"
     ),
     MOOD_FUNNY: (
-        "playful cheerful atmosphere with whimsical shapes and a bright candy "
+        "playful cheerful atmosphere with whimsical shapes and a sunny, lively "
         "palette, light visual humor"
     ),
     MOOD_WARM: (
@@ -370,24 +350,38 @@ Story length — {length_guide["label"]}: {length_guide["instruction"]}
 
 Write the dream card:
 - Apply the writing tone to shortMessage and story.
-- shortMessage: a sender-facing line that feels like a small gift, specific to this dream.
-  Refer only to events that are in the memo.
+- shortMessage: one line the dreamer would text a close friend with this card. Pick the
+  single most striking moment of the memo and leave the rest for the story. Refer only
+  to events that are in the memo, and do not say how the dreamer felt about it. The card
+  itself shows it is a dream being shared, so do not announce that ("꿈을 보내",
+  "보여주고 싶은 꿈", "선물할게").
 - story: rewrite only the user's dream scenes as a first-person narrative. Keep
   the user's events, objects, setting, and sequence visible.
 - End story on a concrete scene, action, object, or sensation from the dream.
 - Do not end with post-dream feelings, interpretation, comfort, lessons, reader
   questions, or sentimental reflection.
-- imageScene: English visual scene only. Describe the main objects, place,
-  atmosphere, visual action, and a few supporting objects. Make it one situation
-  inside a place, not a list of symbols. No style words, no "no text" phrases.
-- For imageScene, make character roles visually specific. Preserve gender/age
-  cues from the memo, name the actor and receiver of each action, and clarify
-  ownership and body location when clothing or contact is involved. Prefer
-  "the narrator's trouser cuff near the ankle" over "someone's pants", and
-  "a former male classmate grips the front of the narrator's jacket collar"
-  over "a boy reaches toward a girl".
+- imageScene: one frozen moment, in English, for an illustrator who sees only these
+  words. Show the memo's most striking event at its full scale: a flight across the
+  night sky is high above the rooftops, not hovering over the floor.
+- In imageScene, draw everyone the memo puts in that moment, the dreamer included, and
+  nobody else. Call others by their role ("an elderly grandmother", "a former male classmate"). Call the dreamer
+  "a person in ..." with everyday clothes you choose to suit the place, never "narrator"
+  or "dreamer".
+- In imageScene, keep who acts and who is acted on: when the memo says someone did
+  something to 나, that other person is the one acting on the dreamer. If they touch, name
+  the hands, the body part, and whose it is.
+- Add 2-4 objects that belong in the place. Leave out art style and lettering.
+- imageScene format, from other dreams (copy the format, not the details):
+  기차가 구름 위로 달리고 이모가 옆에서 귤을 깠다 -> "Two people inside a train car running
+  above a sea of clouds. A person in a green raincoat presses both hands to the window.
+  Beside them, a middle-aged aunt in a plaid shawl peels a tangerine onto her lap.
+  Luggage sways on the rack in orange dawn light."
+  운동장에서 곰이랑 달리기 시합함 -> "One person and one brown bear racing side by side on
+  a dirt school track. A person in a striped T-shirt leans forward, arms pumping. The bear
+  gallops half a step ahead on all fours, kicking up dust. White lane lines and tall
+  poplars stretch behind them at noon."
 - Never guess a gender, for the narrator or anyone else. If the memo does not
-  state it, use neutral words in every field ("the narrator", "a friend",
+  state it, use neutral words in every field ("the person", "a friend",
   "their") and no gendered nouns, pronouns, clothing, or hairstyles. Do not
   mention that the gender is unknown.
 
@@ -558,14 +552,9 @@ def _normalize_tags(value: Any, main_mood: str) -> list[str]:
 
 
 def _build_final_image_prompt(image_scene: str, mood: str) -> str:
-    scene = " ".join(image_scene.split()).strip()
+    scene = " ".join(image_scene.split())
     mood_guide = MOOD_IMAGE_GUIDES.get(mood, MOOD_IMAGE_GUIDES[DEFAULT_MOOD])
-    return (
-        f"{IMAGE_STYLE_PREFIX} of {scene}. {mood_guide}. "
-        f"{IMAGE_ACTION_FIDELITY_GUIDE}. {IMAGE_WORLD_BUILDING_GUIDE}. "
-        f"{IMAGE_STYLE_GUIDE}, "
-        "square composition, no text, no logo, no watermark"
-    )
+    return f"{scene} {mood_guide}. {IMAGE_STYLE_GUIDE}"
 
 
 def _fallback_image_scene(summary: str, story: str) -> str:

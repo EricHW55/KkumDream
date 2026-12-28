@@ -1,3 +1,4 @@
+import json
 from functools import partial
 from unittest.mock import Mock
 
@@ -5,7 +6,14 @@ import httpx
 import pytest
 import replicate
 
+from app.core.config import Settings
 from app.services import image_generation_service as service
+
+
+class Calls(list):
+    def __init__(self):
+        super().__init__()
+        self.inputs = []
 
 
 @pytest.fixture
@@ -13,10 +21,12 @@ def replicate_api(monkeypatch):
     """Serve the real Replicate client from memory. Returns the requests it made."""
 
     def serve(final_status, polls_until_final=1, error=None, throttled=0):
-        calls = []
+        calls = Calls()
 
         def handle(request):
             calls.append((request.method, request.url.path))
+            if request.url.path.endswith("/predictions"):
+                calls.inputs.append(json.loads(request.content)["input"])
             if len(calls) <= throttled:
                 return httpx.Response(429, json={"detail": "Request was throttled."})
             polls = sum(method == "GET" for method, _ in calls)
@@ -27,11 +37,11 @@ def replicate_api(monkeypatch):
                 200,
                 json={
                     "id": "p1",
-                    "model": "black-forest-labs/flux-schnell",
+                    "model": "prunaai/p-image-ideogram",
                     "version": "v",
                     "status": status,
                     "input": {},
-                    "output": ["https://replicate.test/i.webp"] if status == "succeeded" else None,
+                    "output": "https://replicate.test/i.webp" if status == "succeeded" else None,
                     "logs": None,
                     "error": error if status == "failed" else None,
                 },
@@ -45,6 +55,11 @@ def replicate_api(monkeypatch):
     monkeypatch.setattr(service, "RATE_LIMIT_WAIT_SECONDS", 0, raising=False)
     monkeypatch.setattr(service.settings, "ai_mock_mode", False)
     monkeypatch.setattr(service.settings, "replicate_api_token", "test")
+    monkeypatch.setattr(
+        service.settings,
+        "replicate_image_model",
+        Settings.model_fields["replicate_image_model"].default,
+    )
     service._replicate_client.cache_clear()
     yield serve
     service._replicate_client.cache_clear()
@@ -53,7 +68,30 @@ def replicate_api(monkeypatch):
 async def test_returns_the_image_url_once_generation_finishes(replicate_api):
     calls = replicate_api("succeeded", polls_until_final=3)
     assert await service.generate_image_url("p") == "https://replicate.test/i.webp"
-    assert calls[0] == ("POST", "/v1/models/black-forest-labs/flux-schnell/predictions")
+    assert calls[0] == ("POST", "/v1/models/prunaai/p-image-ideogram/predictions")
+
+
+async def test_asks_for_the_cheapest_quality_with_the_safety_filter_on(replicate_api) -> None:
+    calls = replicate_api("succeeded")
+    await service.generate_image_url("p")
+    # The model's defaults cost five times more, rewrite the prompt and skip the filter.
+    assert calls.inputs[0] | {"prompt": ""} == {
+        "prompt": "",
+        "thinking": "very low",
+        "image_size": "1K",
+        "aspect_ratio": "1:1",
+        "prompt_upsampling": False,
+        "output_format": "webp",
+        "output_quality": 90,
+        "enable_safety_filter": True,
+    }
+
+
+def test_a_leftover_flux_setting_does_not_bring_the_old_model_back(monkeypatch) -> None:
+    monkeypatch.setenv("REPLICATE_FLUX_MODEL", "black-forest-labs/flux-schnell")
+    model = Settings(_env_file=None).replicate_image_model
+    assert model == "prunaai/p-image-ideogram"
+    assert service.estimate_image_generation_cost(model) == 0.003
 
 
 async def test_images_share_one_client_so_connections_do_not_pile_up(replicate_api):

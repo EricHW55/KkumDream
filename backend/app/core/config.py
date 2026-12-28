@@ -34,7 +34,7 @@ class Settings(BaseSettings):
     anthropic_api_key: str | None = None
     anthropic_text_model: str = "claude-haiku-5-5"
     replicate_api_token: str | None = None
-    replicate_flux_model: str = "black-forest-labs/flux-schnell"
+    replicate_image_model: str = "prunaai/p-image-ideogram"
 
     r2_account_id: str | None = None
     r2_access_key_id: str | None = None

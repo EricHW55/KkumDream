@@ -84,7 +84,7 @@ async def run_once() -> bool:
                 else None
             )
             source_url = await generate_image_url(dream.image_prompt, image_texture)
-            cost_estimate = estimate_image_generation_cost(settings.replicate_flux_model)
+            cost_estimate = estimate_image_generation_cost(settings.replicate_image_model)
             image_url, thumbnail_url = await store_generated_image(dream.id, source_url)
             dream.image_url = image_url
             dream.thumbnail_url = thumbnail_url
@@ -94,7 +94,7 @@ async def run_once() -> bool:
                 AiGenerationLog(
                     user_id=job.user_id,
                     dream_id=dream.id,
-                    model_name=settings.replicate_flux_model,
+                    model_name=settings.replicate_image_model,
                     generation_type="image",
                     cost_estimate=cost_estimate,
                     status="success",
@@ -115,7 +115,7 @@ async def run_once() -> bool:
                 AiGenerationLog(
                     user_id=job.user_id,
                     dream_id=dream.id,
-                    model_name=settings.replicate_flux_model,
+                    model_name=settings.replicate_image_model,
                     generation_type="image",
                     # Set when the image was paid for but could not be stored.
                     cost_estimate=cost_estimate,
