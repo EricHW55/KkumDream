@@ -8,38 +8,33 @@
 
 import { Platform, type TextStyle } from 'react-native';
 
-import { nanumDahaengWeightFonts, nanumHandwritingFonts } from './fonts';
+import { iosHandwritingBold, nanumHandwritingFonts } from './fonts';
 
 /**
  * Resolve the handwritten UI font.
  *
- * Android's design baseline uses the Regular font plus native `fontWeight`.
- * iOS does not synthesize the same handwritten weights, so it maps each
- * Android weight to a baked face.
+ * Only a Regular face exists. Android thickens it for weight 600 and up, always
+ * by the same amount. iOS does not, so it gets one face baked with the same
+ * algorithm (tools/font-bake).
+ *
+ * The iOS faces used until 2026-12, one per weight, did not match Android. They
+ * are kept in tools/font-bake/previous-ios-weights, outside both builds:
+ *   500 NanumDaHaengCeMedium
+ *   600 NanumDaHaengCeSemiBold
+ *   700 NanumDaHaengCeBold (same name as today's face, thinner)
+ *   800 NanumDaHaengCeExtraBold
+ *   900 NanumDaHaengCeHeavy
  */
-const BAKED_FACES = {
-  medium: nanumDahaengWeightFonts.medium, // 500
-  semibold: nanumDahaengWeightFonts.semibold, // 600
-  bold: nanumDahaengWeightFonts.bold, // 700
-  extrabold: nanumDahaengWeightFonts.extrabold, // 800
-  heavy: nanumDahaengWeightFonts.heavy, // 900+
-} as const;
-
-function bakedFamily(weight: TextStyle['fontWeight']): string {
-  const w = Number(weight);
-  if (w >= 900) return BAKED_FACES.heavy;
-  if (w >= 800) return BAKED_FACES.extrabold;
-  if (w >= 700) return BAKED_FACES.bold;
-  if (w >= 600) return BAKED_FACES.semibold;
-  if (w >= 500) return BAKED_FACES.medium;
-  return nanumHandwritingFonts.dahaeng; // 400 stays Regular
-}
-
 export function handwritingFont(
   weight: TextStyle['fontWeight'],
 ): Pick<TextStyle, 'fontFamily' | 'fontWeight'> {
   if (Platform.OS === 'ios') {
-    return { fontFamily: bakedFamily(weight) };
+    return {
+      fontFamily:
+        Number(weight) >= 600
+          ? iosHandwritingBold
+          : nanumHandwritingFonts.dahaeng,
+    };
   }
   return { fontFamily: nanumHandwritingFonts.dahaeng, fontWeight: weight };
 }

@@ -65,8 +65,9 @@ Canonical tokens live in [`mobile/src/theme/typography.ts`](../mobile/src/theme/
 | `fontFamily.mono` | Menlo / monospace |
 | `fontFamily.serif` | Georgia / serif |
 
-Use `handwritingFont(weight)` for weighted handwriting: Android applies the
-native weight and iOS picks the matching baked face.
+Use `handwritingFont(weight)` for weighted handwriting. There is one bold: 600
+to 900 look the same, and 500 looks like Regular. Android thickens the font
+itself and iOS uses a baked face that matches it (`mobile/tools/font-bake`).
 
 ## 4. Card Anatomy
 

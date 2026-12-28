@@ -1,4 +1,6 @@
-"""Bake graduated faces of NanumDaHaengCe with FontForge changeWeight (CJK).
+"""RETIRED: bake_android_bold.py makes the face that ships. Kept with its fonts as a backup.
+
+Bake graduated faces of NanumDaHaengCe with FontForge changeWeight (CJK).
 
 The bundled NanumDaHaengCe handwriting font ships only a Regular face, and
 iOS does not synthesize the same handwritten weights as Android. Android keeps
@@ -15,7 +17,7 @@ Run with FontForge's bundled python (ffpython), e.g. on Windows:
     "C:\\Program Files\\FontForgeBuilds\\bin\\ffpython.exe" tools/font-bake/bake_bold.py
     ... 26 NanumDaHaengCeBold 700     # bake one weight: amount, name, os2weight
 
-With no args it bakes all weights below. Output -> src/assets/fonts/.
+With no args it bakes all weights below. Output -> previous-ios-weights/.
 
 Current amounts (tune on device with the floating font-mode toggle):
     Medium   (500) = cjk 11
@@ -34,6 +36,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 MOBILE = os.path.abspath(os.path.join(HERE, "..", ".."))
 FONTS = os.path.join(MOBILE, "src", "assets", "fonts")
 SRC = os.path.join(FONTS, "NanumDaHaengCe.ttf")
+BACKUP = os.path.join(HERE, "previous-ios-weights")
 
 WEIGHTS = [
     ("NanumDaHaengCeMedium", 11, 500),
@@ -71,7 +74,7 @@ def bake(name, amount, os2):
     f.appendSFNTName("English (US)", "SubFamily", "Regular")
     f.appendSFNTName("English (US)", "Fullname", name)
     f.appendSFNTName("English (US)", "PostScriptName", name)
-    out = os.path.join(FONTS, name + ".ttf")
+    out = os.path.join(BACKUP, name + ".ttf")
     f.generate(out)
     f.close()
     print("saved %s  (cjk %d, %d glyphs, %.0fs)" % (out, amount, n, time.time() - t))

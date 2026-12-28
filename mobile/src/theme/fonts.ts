@@ -6,11 +6,5 @@ export const nanumHandwritingFonts = {
   yedang: 'NanumYeDangCe',
 } as const;
 
-export const nanumDahaengWeightFonts = {
-  regular: nanumHandwritingFonts.dahaeng,
-  medium: 'NanumDaHaengCeMedium',
-  semibold: 'NanumDaHaengCeSemiBold',
-  bold: 'NanumDaHaengCeBold',
-  extrabold: 'NanumDaHaengCeExtraBold',
-  heavy: 'NanumDaHaengCeHeavy',
-} as const;
+/** Bundled in the iOS app only; Android thickens the Regular face itself. */
+export const iosHandwritingBold = 'NanumDaHaengCeBold';
