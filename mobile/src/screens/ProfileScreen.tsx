@@ -1,10 +1,8 @@
 import { ShowcaseButton } from '../components/RoomProfile';
 import { PullRefresh, refreshOptions } from '../components/PullRefresh';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Animated,
-  Easing,
   Linking,
   Modal,
   Platform,
@@ -16,6 +14,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import { launchImageLibrary, type Asset } from 'react-native-image-picker';
 import {
   ExternalLink,
@@ -35,6 +34,7 @@ import { claimDream } from '../api/dreams';
 import { retryTransient } from '../api/httpClient';
 import { fetchBlockedUsers, unblockUser } from '../api/safety';
 import { signOutGoogle } from '../auth/googleSignIn';
+import { CollapsiblePanel, usePanelProgress } from '../components/CollapsiblePanel';
 import { useConfirmDialog } from '../components/ConfirmDialog';
 import { PassBadge } from '../components/PassBadge';
 import {
@@ -71,14 +71,6 @@ import {
 } from '../native/morningReminder';
 import { handwritingFont, fontFamily } from '../theme/typography';
 
-const PROFILE_EDITOR_MAX_HEIGHT = 560;
-const PROFILE_EDITOR_COLLAPSED_GAP = -12;
-const CLAIM_PANEL_MAX_HEIGHT = 260;
-const CLAIM_PANEL_COLLAPSED_GAP = -12;
-const SETTINGS_PANEL_MAX_HEIGHT = 720;
-const SETTINGS_PANEL_COLLAPSED_GAP = -12;
-const BLOCK_PANEL_MAX_HEIGHT = 520;
-const BLOCK_PANEL_COLLAPSED_GAP = -12;
 const PROFILE_SAVE_RETRY_DELAYS_MS = [900, 1800, 3200, 5000];
 
 const PUSH_NOTIFICATION_ITEMS: {
@@ -147,17 +139,13 @@ export function ProfileScreen() {
     null,
   );
   const [isProfileEditorOpen, setIsProfileEditorOpen] = useState(false);
-  const [isProfileEditorMounted, setIsProfileEditorMounted] = useState(false);
-  const profileEditorProgress = useRef(new Animated.Value(0)).current;
   const [isClaimPanelOpen, setIsClaimPanelOpen] = useState(false);
-  const [isClaimPanelMounted, setIsClaimPanelMounted] = useState(false);
-  const claimPanelProgress = useRef(new Animated.Value(0)).current;
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [isSettingsMounted, setIsSettingsMounted] = useState(false);
-  const settingsProgress = useRef(new Animated.Value(0)).current;
+  const settingsProgress = usePanelProgress(isSettingsOpen);
+  const gearStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${settingsProgress.value * 35}deg` }],
+  }));
   const [isBlockListOpen, setIsBlockListOpen] = useState(false);
-  const [isBlockListMounted, setIsBlockListMounted] = useState(false);
-  const blockListProgress = useRef(new Animated.Value(0)).current;
   const [blockSearch, setBlockSearch] = useState('');
   const [unblockingId, setUnblockingId] = useState<string | null>(null);
   const pushPreferences = useSettingsStore(state => state.pushPreferences);
@@ -211,29 +199,6 @@ export function ProfileScreen() {
     );
   }, [blockedUsers, blockSearch]);
 
-  useEffect(() => {
-    if (isProfileEditorOpen) {
-      setIsProfileEditorMounted(true);
-    }
-
-    const animation = Animated.timing(profileEditorProgress, {
-      toValue: isProfileEditorOpen ? 1 : 0,
-      duration: isProfileEditorOpen ? 420 : 320,
-      easing: isProfileEditorOpen
-        ? Easing.out(Easing.cubic)
-        : Easing.in(Easing.cubic),
-      useNativeDriver: false,
-    });
-
-    animation.start(({ finished }) => {
-      if (finished && !isProfileEditorOpen) {
-        setIsProfileEditorMounted(false);
-      }
-    });
-
-    return () => animation.stop();
-  }, [isProfileEditorOpen, profileEditorProgress]);
-
   const toggleProfileEditor = () => {
     setStatusText(null);
     if (isProfileEditorOpen) {
@@ -244,82 +209,13 @@ export function ProfileScreen() {
     setIsProfileEditorOpen(isOpen => !isOpen);
   };
 
-  useEffect(() => {
-    if (isClaimPanelOpen) {
-      setIsClaimPanelMounted(true);
-    }
-
-    const animation = Animated.timing(claimPanelProgress, {
-      toValue: isClaimPanelOpen ? 1 : 0,
-      duration: isClaimPanelOpen ? 420 : 320,
-      easing: isClaimPanelOpen
-        ? Easing.out(Easing.cubic)
-        : Easing.in(Easing.cubic),
-      useNativeDriver: false,
-    });
-
-    animation.start(({ finished }) => {
-      if (finished && !isClaimPanelOpen) {
-        setIsClaimPanelMounted(false);
-      }
-    });
-
-    return () => animation.stop();
-  }, [claimPanelProgress, isClaimPanelOpen]);
-
   const toggleClaimPanel = () => {
     setIsClaimPanelOpen(isOpen => !isOpen);
   };
 
-  useEffect(() => {
-    if (isSettingsOpen) {
-      setIsSettingsMounted(true);
-    }
-
-    const animation = Animated.timing(settingsProgress, {
-      toValue: isSettingsOpen ? 1 : 0,
-      duration: isSettingsOpen ? 420 : 320,
-      easing: isSettingsOpen
-        ? Easing.out(Easing.cubic)
-        : Easing.in(Easing.cubic),
-      useNativeDriver: false,
-    });
-
-    animation.start(({ finished }) => {
-      if (finished && !isSettingsOpen) {
-        setIsSettingsMounted(false);
-      }
-    });
-
-    return () => animation.stop();
-  }, [isSettingsOpen, settingsProgress]);
-
   const toggleSettings = () => {
     setIsSettingsOpen(isOpen => !isOpen);
   };
-
-  useEffect(() => {
-    if (isBlockListOpen) {
-      setIsBlockListMounted(true);
-    }
-
-    const animation = Animated.timing(blockListProgress, {
-      toValue: isBlockListOpen ? 1 : 0,
-      duration: isBlockListOpen ? 420 : 320,
-      easing: isBlockListOpen
-        ? Easing.out(Easing.cubic)
-        : Easing.in(Easing.cubic),
-      useNativeDriver: false,
-    });
-
-    animation.start(({ finished }) => {
-      if (finished && !isBlockListOpen) {
-        setIsBlockListMounted(false);
-      }
-    });
-
-    return () => animation.stop();
-  }, [isBlockListOpen, blockListProgress]);
 
   const toggleBlockList = () => {
     if (isBlockListOpen) {
@@ -644,123 +540,93 @@ export function ProfileScreen() {
             <Text style={styles.statusText}>{statusText}</Text>
           ) : null}
 
-          {isProfileEditorMounted ? (
-            <Animated.View
-              pointerEvents={isProfileEditorOpen ? 'auto' : 'none'}
-              style={[
-                styles.profileEditorShell,
-                {
-                  maxHeight: profileEditorProgress.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [0, PROFILE_EDITOR_MAX_HEIGHT],
-                  }),
-                  opacity: profileEditorProgress,
-                  marginTop: profileEditorProgress.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [PROFILE_EDITOR_COLLAPSED_GAP, 0],
-                  }),
-                },
-              ]}
-            >
-              <Animated.View
-                style={[
-                  styles.profileEditor,
-                  {
-                    transform: [
-                      {
-                        translateY: profileEditorProgress.interpolate({
-                          inputRange: [0, 1],
-                          outputRange: [-14, 0],
-                        }),
-                      },
-                    ],
-                  },
-                ]}
-              >
-                <Text style={styles.inputLabel}>이름</Text>
-                <TextInput
-                  autoCorrect={false}
-                  spellCheck={false}
-                  defaultValue={nicknameDraft}
-                  onChangeText={setNicknameDraft}
-                  placeholder="이름"
-                  placeholderTextColor={colors.textMuted}
-                  style={styles.input}
-                />
+          <CollapsiblePanel
+            contentStyle={styles.profileEditor}
+            maxHeight={560}
+            open={isProfileEditorOpen}
+          >
+            <Text style={styles.inputLabel}>이름</Text>
+            <TextInput
+              autoCorrect={false}
+              spellCheck={false}
+              defaultValue={nicknameDraft}
+              onChangeText={setNicknameDraft}
+              placeholder="이름"
+              placeholderTextColor={colors.textMuted}
+              style={styles.input}
+            />
 
-                <Text style={styles.inputLabel}>프로필 아이콘</Text>
-                <View style={styles.avatarOptions}>
-                  {avatarOptions.map(option => {
-                    const isSelected = option.value === profileAvatarValue;
-                    return (
-                      <Pressable
-                        key={option.value}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: isSelected }}
-                        onPress={() => {
-                          setPendingProfileImage(null);
-                          setProfileAvatarValue(option.value);
-                        }}
-                        style={({ pressed }) => [
-                          styles.avatarOption,
-                          isSelected && styles.avatarOptionActive,
-                          pressed && interactionStyles.pressedSoft,
-                        ]}
-                      >
-                        <ProfileAvatar
-                          value={option.value}
-                          name={nicknameDraft || user?.nickname}
-                          size={42}
-                        />
-                        <Text
-                          style={[
-                            styles.avatarOptionLabel,
-                            isSelected && styles.avatarOptionLabelActive,
-                          ]}
-                        >
-                          {option.label}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
+            <Text style={styles.inputLabel}>프로필 아이콘</Text>
+            <View style={styles.avatarOptions}>
+              {avatarOptions.map(option => {
+                const isSelected = option.value === profileAvatarValue;
+                return (
                   <Pressable
+                    key={option.value}
                     accessibilityRole="button"
-                    accessibilityLabel="갤러리에서 프로필 이미지 선택"
-                    onPress={pickProfileImage}
+                    accessibilityState={{ selected: isSelected }}
+                    onPress={() => {
+                      setPendingProfileImage(null);
+                      setProfileAvatarValue(option.value);
+                    }}
                     style={({ pressed }) => [
                       styles.avatarOption,
-                      styles.uploadAvatarOption,
+                      isSelected && styles.avatarOptionActive,
                       pressed && interactionStyles.pressedSoft,
                     ]}
                   >
-                    <View style={styles.uploadAvatarIcon}>
-                      <Plus
-                        color={colors.primary}
-                        size={24}
-                        strokeWidth={2.5}
-                      />
-                    </View>
-                    <Text style={styles.avatarOptionLabel}>사진 추가</Text>
+                    <ProfileAvatar
+                      value={option.value}
+                      name={nicknameDraft || user?.nickname}
+                      size={42}
+                    />
+                    <Text
+                      style={[
+                        styles.avatarOptionLabel,
+                        isSelected && styles.avatarOptionLabelActive,
+                      ]}
+                    >
+                      {option.label}
+                    </Text>
                   </Pressable>
+                );
+              })}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="갤러리에서 프로필 이미지 선택"
+                onPress={pickProfileImage}
+                style={({ pressed }) => [
+                  styles.avatarOption,
+                  styles.uploadAvatarOption,
+                  pressed && interactionStyles.pressedSoft,
+                ]}
+              >
+                <View style={styles.uploadAvatarIcon}>
+                  <Plus
+                    color={colors.primary}
+                    size={24}
+                    strokeWidth={2.5}
+                  />
                 </View>
+                <Text style={styles.avatarOptionLabel}>사진 추가</Text>
+              </Pressable>
+            </View>
 
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={isSaving}
-                  onPress={saveProfile}
-                  style={({ pressed }) => [
-                    styles.saveButton,
-                    isSaving && styles.disabledButton,
-                    pressed && !isSaving && interactionStyles.pressed,
-                  ]}
-                >
-                  <Text style={styles.saveText}>
-                    {isSaving ? '저장 중...' : '저장'}
-                  </Text>
-                </Pressable>
-              </Animated.View>
-            </Animated.View>
-          ) : null}
+            <Pressable
+              accessibilityRole="button"
+              disabled={isSaving}
+              onPress={saveProfile}
+              style={({ pressed }) => [
+                styles.saveButton,
+                isSaving && styles.disabledButton,
+                pressed && !isSaving && interactionStyles.pressed,
+              ]}
+            >
+              <Text style={styles.saveText}>
+                {isSaving ? '저장 중...' : '저장'}
+              </Text>
+            </Pressable>
+          </CollapsiblePanel>
         </View>
         <Modal
           animationType="fade"
@@ -792,73 +658,44 @@ export function ProfileScreen() {
             <Text style={styles.settingsHeaderTitle}>꿈카드 받기</Text>
           </Pressable>
 
-          {isClaimPanelMounted ? (
-            <Animated.View
-              pointerEvents={isClaimPanelOpen ? 'auto' : 'none'}
-              style={[
-                styles.settingsShell,
-                {
-                  maxHeight: claimPanelProgress.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [0, CLAIM_PANEL_MAX_HEIGHT],
-                  }),
-                  opacity: claimPanelProgress,
-                  marginTop: claimPanelProgress.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [CLAIM_PANEL_COLLAPSED_GAP, 2],
-                  }),
-                },
+          <CollapsiblePanel
+            contentStyle={styles.settingsBody}
+            maxHeight={260}
+            open={isClaimPanelOpen}
+            openGap={2}
+          >
+            <Text style={styles.sectionDescription}>
+              누군가 카톡 등으로 보낸 꿈카드 링크를 여기에 붙여넣으면 받은
+              카드함에 담을 수 있어요.
+            </Text>
+            <TextInput
+              autoCapitalize="none"
+              autoCorrect={false}
+              spellCheck={false}
+              value={claimToken}
+              onChangeText={setClaimToken}
+              placeholder="https://kkumdream.app/d/...?claim=... 또는 토큰"
+              placeholderTextColor={colors.textMuted}
+              style={styles.input}
+            />
+            {claimStatus ? (
+              <Text style={styles.statusText}>{claimStatus}</Text>
+            ) : null}
+            <Pressable
+              accessibilityRole="button"
+              disabled={isClaiming}
+              onPress={submitClaim}
+              style={({ pressed }) => [
+                styles.saveButton,
+                isClaiming && styles.disabledButton,
+                pressed && !isClaiming && interactionStyles.pressed,
               ]}
             >
-              <Animated.View
-                style={[
-                  styles.settingsBody,
-                  {
-                    transform: [
-                      {
-                        translateY: claimPanelProgress.interpolate({
-                          inputRange: [0, 1],
-                          outputRange: [-14, 0],
-                        }),
-                      },
-                    ],
-                  },
-                ]}
-              >
-                <Text style={styles.sectionDescription}>
-                  누군가 카톡 등으로 보낸 꿈카드 링크를 여기에 붙여넣으면 받은
-                  카드함에 담을 수 있어요.
-                </Text>
-                <TextInput
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  spellCheck={false}
-                  value={claimToken}
-                  onChangeText={setClaimToken}
-                  placeholder="https://kkumdream.app/d/...?claim=... 또는 토큰"
-                  placeholderTextColor={colors.textMuted}
-                  style={styles.input}
-                />
-                {claimStatus ? (
-                  <Text style={styles.statusText}>{claimStatus}</Text>
-                ) : null}
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={isClaiming}
-                  onPress={submitClaim}
-                  style={({ pressed }) => [
-                    styles.saveButton,
-                    isClaiming && styles.disabledButton,
-                    pressed && !isClaiming && interactionStyles.pressed,
-                  ]}
-                >
-                  <Text style={styles.saveText}>
-                    {isClaiming ? '받는 중...' : '카드 받기'}
-                  </Text>
-                </Pressable>
-              </Animated.View>
-            </Animated.View>
-          ) : null}
+              <Text style={styles.saveText}>
+                {isClaiming ? '받는 중...' : '카드 받기'}
+              </Text>
+            </Pressable>
+          </CollapsiblePanel>
         </View>
 
         <View style={styles.panel}>
@@ -871,192 +708,151 @@ export function ProfileScreen() {
               pressed && interactionStyles.pressedSoft,
             ]}
           >
-            <Animated.View
-              style={{
-                transform: [
-                  {
-                    rotate: settingsProgress.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: ['0deg', '35deg'],
-                    }),
-                  },
-                ],
-              }}
-            >
+            <Animated.View style={gearStyle}>
               <Settings color={colors.primaryDark} size={24} strokeWidth={2.2} />
             </Animated.View>
             <Text style={styles.settingsHeaderTitle}>설정</Text>
           </Pressable>
 
-          {isSettingsMounted ? (
-            <Animated.View
-              pointerEvents={isSettingsOpen ? 'auto' : 'none'}
-              style={[
-                styles.settingsShell,
-                {
-                  maxHeight: settingsProgress.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [0, SETTINGS_PANEL_MAX_HEIGHT],
-                  }),
-                  opacity: settingsProgress,
-                  marginTop: settingsProgress.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [SETTINGS_PANEL_COLLAPSED_GAP, 0],
-                  }),
-                },
-              ]}
-            >
-              <Animated.View
-                style={[
-                  styles.settingsBody,
-                  {
-                    transform: [
-                      {
-                        translateY: settingsProgress.interpolate({
-                          inputRange: [0, 1],
-                          outputRange: [-14, 0],
-                        }),
-                      },
-                    ],
-                  },
-                ]}
-              >
-                <View style={styles.settingsGroup}>
-                  <Text style={styles.settingsItemTitle}>푸시 알림</Text>
-                  <Text style={styles.settingsItemDescription}>
-                    받고 싶은 알림만 켜 두세요.
-                  </Text>
-                  <View style={styles.pushItemList}>
-                    {PUSH_NOTIFICATION_ITEMS.map(item => {
-                      const isMorningReminder =
-                        item.type === 'morning_dream_card';
-                      const isEnabled = pushPreferences[item.type];
-                      return (
-                        <View key={item.type} style={styles.pushItemBlock}>
-                          <View style={styles.pushItemRow}>
-                            <Switch
-                              value={isEnabled}
-                              onValueChange={next =>
-                                handleTogglePush(item.type, next)
-                              }
-                              style={styles.pushItemSwitch}
-                              thumbColor="#FFFFFF"
-                              trackColor={{
-                                false: colors.divider,
-                                true: colors.primary,
-                              }}
-                            />
-                            <View style={styles.pushItemText}>
-                              <Text style={styles.pushItemLabel}>
-                                {item.label}
-                              </Text>
-                              {item.description ? (
-                                <Text style={styles.pushItemDescription}>
-                                  {item.description}
-                                </Text>
-                              ) : null}
-                            </View>
-                          </View>
-                          {isMorningReminder && isEnabled ? (
-                            <View style={styles.wakeTimeRow}>
-                              <Text style={styles.wakeTimeLabel}>기상 시간</Text>
-                              <View style={styles.wakeTimeControls}>
-                                <Pressable
-                                  accessibilityRole="button"
-                                  accessibilityLabel="기상 알림 시간을 10분 앞당기기"
-                                  onPress={() =>
-                                    adjustWakeReminderTime(
-                                      -WAKE_REMINDER_STEP_MINUTES,
-                                    )
-                                  }
-                                  style={({ pressed }) => [
-                                    styles.wakeTimeButton,
-                                    pressed && interactionStyles.pressedSoft,
-                                  ]}
-                                >
-                                  <Minus
-                                    color={colors.primaryDark}
-                                    size={15}
-                                    strokeWidth={2.4}
-                                  />
-                                </Pressable>
-                                <Text style={styles.wakeTimeValue}>
-                                  {formatWakeReminderTime(wakeReminderTime)}
-                                </Text>
-                                <Pressable
-                                  accessibilityRole="button"
-                                  accessibilityLabel="기상 알림 시간을 10분 늦추기"
-                                  onPress={() =>
-                                    adjustWakeReminderTime(
-                                      WAKE_REMINDER_STEP_MINUTES,
-                                    )
-                                  }
-                                  style={({ pressed }) => [
-                                    styles.wakeTimeButton,
-                                    pressed && interactionStyles.pressedSoft,
-                                  ]}
-                                >
-                                  <Plus
-                                    color={colors.primaryDark}
-                                    size={15}
-                                    strokeWidth={2.4}
-                                  />
-                                </Pressable>
-                              </View>
-                            </View>
+          <CollapsiblePanel
+            contentStyle={styles.settingsBody}
+            maxHeight={720}
+            open={isSettingsOpen}
+          >
+            <View style={styles.settingsGroup}>
+              <Text style={styles.settingsItemTitle}>푸시 알림</Text>
+              <Text style={styles.settingsItemDescription}>
+                받고 싶은 알림만 켜 두세요.
+              </Text>
+              <View style={styles.pushItemList}>
+                {PUSH_NOTIFICATION_ITEMS.map(item => {
+                  const isMorningReminder =
+                    item.type === 'morning_dream_card';
+                  const isEnabled = pushPreferences[item.type];
+                  return (
+                    <View key={item.type} style={styles.pushItemBlock}>
+                      <View style={styles.pushItemRow}>
+                        <Switch
+                          value={isEnabled}
+                          onValueChange={next =>
+                            handleTogglePush(item.type, next)
+                          }
+                          style={styles.pushItemSwitch}
+                          thumbColor="#FFFFFF"
+                          trackColor={{
+                            false: colors.divider,
+                            true: colors.primary,
+                          }}
+                        />
+                        <View style={styles.pushItemText}>
+                          <Text style={styles.pushItemLabel}>
+                            {item.label}
+                          </Text>
+                          {item.description ? (
+                            <Text style={styles.pushItemDescription}>
+                              {item.description}
+                            </Text>
                           ) : null}
                         </View>
-                      );
-                    })}
-                  </View>
-                </View>
+                      </View>
+                      {isMorningReminder && isEnabled ? (
+                        <View style={styles.wakeTimeRow}>
+                          <Text style={styles.wakeTimeLabel}>기상 시간</Text>
+                          <View style={styles.wakeTimeControls}>
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel="기상 알림 시간을 10분 앞당기기"
+                              onPress={() =>
+                                adjustWakeReminderTime(
+                                  -WAKE_REMINDER_STEP_MINUTES,
+                                )
+                              }
+                              style={({ pressed }) => [
+                                styles.wakeTimeButton,
+                                pressed && interactionStyles.pressedSoft,
+                              ]}
+                            >
+                              <Minus
+                                color={colors.primaryDark}
+                                size={15}
+                                strokeWidth={2.4}
+                              />
+                            </Pressable>
+                            <Text style={styles.wakeTimeValue}>
+                              {formatWakeReminderTime(wakeReminderTime)}
+                            </Text>
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel="기상 알림 시간을 10분 늦추기"
+                              onPress={() =>
+                                adjustWakeReminderTime(
+                                  WAKE_REMINDER_STEP_MINUTES,
+                                )
+                              }
+                              style={({ pressed }) => [
+                                styles.wakeTimeButton,
+                                pressed && interactionStyles.pressedSoft,
+                              ]}
+                            >
+                              <Plus
+                                color={colors.primaryDark}
+                                size={15}
+                                strokeWidth={2.4}
+                              />
+                            </Pressable>
+                          </View>
+                        </View>
+                      ) : null}
+                    </View>
+                  );
+                })}
+              </View>
+            </View>
 
-                <View style={styles.settingsDivider} />
+            <View style={styles.settingsDivider} />
 
-                <View style={styles.settingsGroup}>
-                  <Text style={styles.settingsItemTitle}>카드 크기</Text>
-                  <Text style={styles.settingsItemDescription}>
-                    받은 꿈·보낸 꿈 목록에서 보이는 꿈카드 크기예요.
-                  </Text>
-                  <View style={styles.cardSizeOptions}>
-                    {CARD_SIZE_OPTIONS.map(option => {
-                      const isSelected = option.columns === archiveColumns;
-                      return (
-                        <Pressable
-                          key={option.columns}
-                          accessibilityRole="button"
-                          accessibilityState={{ selected: isSelected }}
-                          onPress={() => setArchiveColumns(option.columns)}
-                          style={({ pressed }) => [
-                            styles.cardSizeOption,
-                            isSelected && styles.cardSizeOptionActive,
-                            pressed && interactionStyles.pressedSoft,
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.cardSizeLabel,
-                              isSelected && styles.cardSizeLabelActive,
-                            ]}
-                          >
-                            {option.label}
-                          </Text>
-                          <Text
-                            style={[
-                              styles.cardSizeHint,
-                              isSelected && styles.cardSizeHintActive,
-                            ]}
-                          >
-                            {option.hint}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                </View>
-              </Animated.View>
-            </Animated.View>
-          ) : null}
+            <View style={styles.settingsGroup}>
+              <Text style={styles.settingsItemTitle}>카드 크기</Text>
+              <Text style={styles.settingsItemDescription}>
+                받은 꿈·보낸 꿈 목록에서 보이는 꿈카드 크기예요.
+              </Text>
+              <View style={styles.cardSizeOptions}>
+                {CARD_SIZE_OPTIONS.map(option => {
+                  const isSelected = option.columns === archiveColumns;
+                  return (
+                    <Pressable
+                      key={option.columns}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: isSelected }}
+                      onPress={() => setArchiveColumns(option.columns)}
+                      style={({ pressed }) => [
+                        styles.cardSizeOption,
+                        isSelected && styles.cardSizeOptionActive,
+                        pressed && interactionStyles.pressedSoft,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.cardSizeLabel,
+                          isSelected && styles.cardSizeLabelActive,
+                        ]}
+                      >
+                        {option.label}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.cardSizeHint,
+                          isSelected && styles.cardSizeHintActive,
+                        ]}
+                      >
+                        {option.hint}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          </CollapsiblePanel>
         </View>
 
         <View style={styles.panel}>
@@ -1078,101 +874,71 @@ export function ProfileScreen() {
             ) : null}
           </Pressable>
 
-          {isBlockListMounted ? (
-            <Animated.View
-              pointerEvents={isBlockListOpen ? 'auto' : 'none'}
-              style={[
-                styles.settingsShell,
-                {
-                  maxHeight: blockListProgress.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [0, BLOCK_PANEL_MAX_HEIGHT],
-                  }),
-                  opacity: blockListProgress,
-                  marginTop: blockListProgress.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [BLOCK_PANEL_COLLAPSED_GAP, 0],
-                  }),
-                },
-              ]}
-            >
-              <Animated.View
-                style={[
-                  styles.settingsBody,
-                  {
-                    transform: [
-                      {
-                        translateY: blockListProgress.interpolate({
-                          inputRange: [0, 1],
-                          outputRange: [-14, 0],
-                        }),
-                      },
-                    ],
-                  },
-                ]}
-              >
-                <TextInput
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  spellCheck={false}
-                  value={blockSearch}
-                  onChangeText={setBlockSearch}
-                  placeholder="이름으로 검색"
-                  placeholderTextColor={colors.textMuted}
-                  style={styles.input}
-                />
-                {blockedUsers.length === 0 ? (
-                  <Text style={styles.settingsItemDescription}>
-                    차단한 사용자가 없어요.
-                  </Text>
-                ) : filteredBlockedUsers.length === 0 ? (
-                  <Text style={styles.settingsItemDescription}>
-                    검색 결과가 없어요.
-                  </Text>
-                ) : (
-                  <View style={styles.blockList}>
-                    {filteredBlockedUsers.map(item => {
-                      const name =
-                        item.blockedUserNickname ?? '알 수 없는 사용자';
-                      const isUnblocking = unblockingId === item.blockedUserId;
-                      return (
-                        <View key={item.id} style={styles.blockRow}>
-                          <ProfileAvatar
-                            value={item.blockedUserProfileImageUrl}
-                            name={name}
-                            size={40}
-                          />
-                          <Text style={styles.blockName} numberOfLines={1}>
-                            {name}
-                          </Text>
-                          <Pressable
-                            accessibilityRole="button"
-                            disabled={isUnblocking}
-                            onPress={() => {
-                              handleUnblock(item.blockedUserId, name).catch(
-                                () => undefined,
-                              );
-                            }}
-                            style={({ pressed }) => [
-                              styles.unblockButton,
-                              isUnblocking && styles.disabledButton,
-                              pressed &&
-                                !isUnblocking &&
-                                interactionStyles.pressedSoft,
-                            ]}
-                          >
-                            <Text style={styles.unblockText}>
-                              {isUnblocking ? '해제 중...' : '차단 해제'}
-                            </Text>
-                          </Pressable>
-                        </View>
-                      );
-                    })}
-                  </View>
-                )}
-              </Animated.View>
-            </Animated.View>
-          ) : null}
+          <CollapsiblePanel
+            contentStyle={styles.settingsBody}
+            maxHeight={520}
+            open={isBlockListOpen}
+          >
+            <TextInput
+              autoCapitalize="none"
+              autoCorrect={false}
+              spellCheck={false}
+              value={blockSearch}
+              onChangeText={setBlockSearch}
+              placeholder="이름으로 검색"
+              placeholderTextColor={colors.textMuted}
+              style={styles.input}
+            />
+            {blockedUsers.length === 0 ? (
+              <Text style={styles.settingsItemDescription}>
+                차단한 사용자가 없어요.
+              </Text>
+            ) : filteredBlockedUsers.length === 0 ? (
+              <Text style={styles.settingsItemDescription}>
+                검색 결과가 없어요.
+              </Text>
+            ) : (
+              <View style={styles.blockList}>
+                {filteredBlockedUsers.map(item => {
+                  const name =
+                    item.blockedUserNickname ?? '알 수 없는 사용자';
+                  const isUnblocking = unblockingId === item.blockedUserId;
+                  return (
+                    <View key={item.id} style={styles.blockRow}>
+                      <ProfileAvatar
+                        value={item.blockedUserProfileImageUrl}
+                        name={name}
+                        size={40}
+                      />
+                      <Text style={styles.blockName} numberOfLines={1}>
+                        {name}
+                      </Text>
+                      <Pressable
+                        accessibilityRole="button"
+                        disabled={isUnblocking}
+                        onPress={() => {
+                          handleUnblock(item.blockedUserId, name).catch(
+                            () => undefined,
+                          );
+                        }}
+                        style={({ pressed }) => [
+                          styles.unblockButton,
+                          isUnblocking && styles.disabledButton,
+                          pressed &&
+                            !isUnblocking &&
+                            interactionStyles.pressedSoft,
+                        ]}
+                      >
+                        <Text style={styles.unblockText}>
+                          {isUnblocking ? '해제 중...' : '차단 해제'}
+                        </Text>
+                      </Pressable>
+                    </View>
+                  );
+                })}
+              </View>
+            )}
+          </CollapsiblePanel>
         </View>
 
         <View style={styles.panel}>
@@ -1356,9 +1122,6 @@ const styles = StyleSheet.create({
     ...handwritingFont('800'),
     fontSize: 13,
     includeFontPadding: false,
-  },
-  profileEditorShell: {
-    overflow: 'hidden',
   },
   profileEditor: {
     gap: 12,
@@ -1572,9 +1335,6 @@ const styles = StyleSheet.create({
     ...handwritingFont('800'),
     fontSize: 13,
     includeFontPadding: false,
-  },
-  settingsShell: {
-    overflow: 'hidden',
   },
   settingsBody: {
     gap: 16,

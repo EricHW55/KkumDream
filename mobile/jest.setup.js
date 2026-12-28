@@ -65,6 +65,11 @@ jest.mock('react-native-reanimated', () => {
     useAnimatedStyle: (updater) => updater(),
     useSharedValue: (value) => ({ value }),
     withSpring: (value) => value,
+    withTiming: (value, _config, onFinish) => {
+      onFinish?.(true);
+      return value;
+    },
+    Easing: { in: (fn) => fn, out: (fn) => fn, cubic: (t) => t ** 3 },
   };
 });
 
