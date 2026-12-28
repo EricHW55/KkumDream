@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FlatList,
   Image,
-  InteractionManager,
   Modal,
   PanResponder,
   Pressable,
@@ -25,11 +24,11 @@ import { useIsFocused, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Animated, {
   Easing,
-  runOnJS,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import { readCache, writeCache } from '../data/cache';
 import { applyDreamPreviewToCaches } from '../data/dreamRepository';
@@ -41,6 +40,7 @@ import { CARD_COLOR_THEMES, normalizeDreamDesign } from '../theme/dreamDesigns';
 import { interactionStyles } from '../theme/interactions';
 import { handwritingFont } from '../theme/typography';
 import type { Dream } from '../types/dream';
+import { isImagePending, toDateKey } from '../utils/dreams';
 import { DreamCard } from './DreamCard';
 import { DREAM_CARD_ASPECT_RATIO } from './DreamCardFrame';
 import {
@@ -139,7 +139,7 @@ export function DreamLibraryView({
         { duration: 240, easing: Easing.in(Easing.cubic) },
         finished => {
           if (finished) {
-            runOnJS(navigateToDetail)(dream);
+            scheduleOnRN(navigateToDetail, dream);
           }
         },
       );
@@ -154,7 +154,7 @@ export function DreamLibraryView({
       { duration: 220, easing: Easing.in(Easing.cubic) },
       finished => {
         if (finished) {
-          runOnJS(setSelectedDream)(null);
+          scheduleOnRN(setSelectedDream, null);
         }
       },
     );
@@ -209,21 +209,24 @@ export function DreamLibraryView({
     () => new Map(groupedDreams.map(group => [group.dateKey, group])),
     [groupedDreams],
   );
+  // Newest first, like groupedDreams.
   const availableMonthKeys = useMemo(
-    () => getCalendarMonthKeys(groupedDreams),
+    () =>
+      new Set(
+        groupedDreams
+          .filter(group => group.dateKey !== 'unknown')
+          .map(group => group.dateKey.slice(0, 7)),
+      ),
     [groupedDreams],
   );
-  const availableMonthKeySet = useMemo(
-    () => new Set(availableMonthKeys),
-    [availableMonthKeys],
-  );
   const visibleCalendarMonthKey =
-    selectedCalendarMonthKey ?? availableMonthKeys[0] ?? getCurrentMonthKey();
-  const visibleCalendarMonth = useMemo(
+    selectedCalendarMonthKey ??
+    availableMonthKeys.values().next().value ??
+    getCurrentMonthKey();
+  const calendarMonth = useMemo(
     () => buildCalendarMonth(visibleCalendarMonthKey),
     [visibleCalendarMonthKey],
   );
-  const calendarMonths = [visibleCalendarMonth];
   const selectedMonthNumber = Number(visibleCalendarMonthKey.slice(5, 7));
   const archiveColumnGap = 10;
   const archiveColumns = useSettingsStore(state => state.archiveColumns);
@@ -420,30 +423,28 @@ export function DreamLibraryView({
     }
 
     let isCancelled = false;
-    const task = InteractionManager.runAfterInteractions(() => {
-      thumbnailUrls.reduce<Promise<void>>(
-        (chain, url) =>
-          chain.then(async () => {
-            if (isCancelled || prefetchedUrlsRef.current.has(url)) {
-              return;
-            }
-            try {
-              if (await Image.prefetch(url)) {
-                const done = prefetchedUrlsRef.current;
-                if (done.size >= THUMBNAIL_PREFETCH_LIMIT * 2) done.clear();
-                done.add(url);
-              }
-            } catch {
-              // Prefetch is only an optimization; normal image rendering can retry.
-            }
-          }),
-        Promise.resolve(),
-      );
-    });
+    (async () => {
+      for (const url of thumbnailUrls) {
+        if (isCancelled) {
+          return;
+        }
+        if (prefetchedUrlsRef.current.has(url)) {
+          continue;
+        }
+        try {
+          if (await Image.prefetch(url)) {
+            const done = prefetchedUrlsRef.current;
+            if (done.size >= THUMBNAIL_PREFETCH_LIMIT * 2) done.clear();
+            done.add(url);
+          }
+        } catch {
+          // Prefetch is only an optimization; normal image rendering can retry.
+        }
+      }
+    })();
 
     return () => {
       isCancelled = true;
-      task.cancel?.();
     };
   }, [dreams, isFocused]);
 
@@ -588,8 +589,7 @@ export function DreamLibraryView({
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.calendarList}
         >
-          {calendarMonths.map(month => (
-            <View key={month.monthKey} style={styles.calendarMonth}>
+            <View style={styles.calendarMonth}>
               <Pressable
                 accessibilityLabel="달력 월 선택"
                 accessibilityRole="button"
@@ -600,7 +600,7 @@ export function DreamLibraryView({
                   pressed && interactionStyles.pressed,
                 ]}
               >
-                <Text style={styles.monthTitle}>{month.label}</Text>
+                <Text style={styles.monthTitle}>{calendarMonth.label}</Text>
               </Pressable>
               <View style={styles.weekdayRow}>
                 {weekdays.map(day => (
@@ -610,7 +610,7 @@ export function DreamLibraryView({
                 ))}
               </View>
               <View style={styles.monthGrid}>
-                {month.cells.map((cell, index) => {
+                {calendarMonth.cells.map((cell, index) => {
                   if (!cell) {
                     return (
                       <View
@@ -722,7 +722,6 @@ export function DreamLibraryView({
                 })}
               </View>
             </View>
-          ))}
 
           {loadMore ? <Pressable style={styles.starToggle} onPress={loadMore}><Text>더 불러오기</Text></Pressable> : null}
           {dreams.length === 0 ? (
@@ -796,7 +795,7 @@ export function DreamLibraryView({
                   monthPickerYear ===
                     Number(visibleCalendarMonthKey.slice(0, 4)) &&
                   month === selectedMonthNumber;
-                const hasDreams = availableMonthKeySet.has(monthKey);
+                const hasDreams = availableMonthKeys.has(monthKey);
                 return (
                   <Pressable
                     key={month}
@@ -999,8 +998,12 @@ function groupDreamsByDate(
 
   dreams.forEach(dream => {
     const dateKey = toDateKey(dream.givenAt ?? dream.createdAt);
-    const items = groups.get(dateKey) ?? [];
-    groups.set(dateKey, [...items, dream]);
+    const items = groups.get(dateKey);
+    if (items) {
+      items.push(dream);
+    } else {
+      groups.set(dateKey, [dream]);
+    }
   });
 
   return Array.from(groups.entries())
@@ -1012,80 +1015,24 @@ function groupDreamsByDate(
     }));
 }
 
-function buildCalendarMonths(groups: DateGroup[]) {
-  const monthKeys = Array.from(
-    new Set(
-      groups
-        .filter(group => group.dateKey !== 'unknown')
-        .map(group => group.dateKey.slice(0, 7)),
-    ),
-  ).sort((left, right) => right.localeCompare(left));
-
-  return monthKeys.map(monthKey => {
-    const [yearText, monthText] = monthKey.split('-');
-    const year = Number(yearText);
-    const monthIndex = Number(monthText) - 1;
-    const firstDay = new Date(year, monthIndex, 1).getDay();
-    const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
-    const cells: CalendarCell[] = Array.from({ length: firstDay }, () => null);
-
-    for (let day = 1; day <= daysInMonth; day += 1) {
-      cells.push({
-        day,
-        dateKey: `${yearText}-${monthText}-${String(day).padStart(2, '0')}`,
-      });
-    }
-
-    return {
-      monthKey,
-      label: `${year}년 ${monthIndex + 1}월`,
-      cells,
-    };
-  });
-}
-
-function getCalendarMonthKeys(groups: DateGroup[]) {
-  return buildCalendarMonths(groups).map(month => month.monthKey);
-}
-
 function buildCalendarMonth(monthKey: string) {
-  const [yearText, monthText] = monthKey.split('-');
-  const year = Number(yearText);
-  const monthIndex = Number(monthText) - 1;
-  const month = buildCalendarMonths([
-    {
-      dateKey: `${monthKey}-01`,
-      label: '',
-      items: [],
-    },
-  ])[0];
+  const [year, month] = monthKey.split('-').map(Number);
+  const firstDay = new Date(year, month - 1, 1).getDay();
+  const daysInMonth = new Date(year, month, 0).getDate();
+  const cells: CalendarCell[] = Array.from({ length: firstDay }, () => null);
 
-  return {
-    monthKey,
-    label: `${year}년 ${monthIndex + 1}월`,
-    cells: month?.cells ?? [],
-  };
+  for (let day = 1; day <= daysInMonth; day += 1) {
+    cells.push({
+      day,
+      dateKey: `${monthKey}-${String(day).padStart(2, '0')}`,
+    });
+  }
+
+  return { label: `${year}년 ${month}월`, cells };
 }
 
 function getCurrentMonthKey() {
-  const date = new Date();
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(
-    2,
-    '0',
-  )}`;
-}
-
-function toDateKey(value: string | null) {
-  if (!value) {
-    return 'unknown';
-  }
-
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return 'unknown';
-  }
-
-  return date.toISOString().slice(0, 10);
+  return toDateKey(new Date().toISOString()).slice(0, 7);
 }
 
 function formatCalendarLabel(
@@ -1099,10 +1046,6 @@ function formatCalendarLabel(
 
   const [, month, day] = dateKey.split('-');
   return `${Number(month)}월 ${Number(day)}일 ${calendarLabel} ${count}개`;
-}
-
-function isImagePending(dream: Dream) {
-  return dream.imageStatus === 'queued' || dream.imageStatus === 'generating';
 }
 
 function readLibraryMode(cacheKey?: string): LibraryMode {

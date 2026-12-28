@@ -13,6 +13,7 @@ jest.mock('react-native-mmkv', () => {
       return {
         getString: key => store.get(key),
         getNumber: key => store.get(key),
+        getBoolean: key => store.get(key),
         contains: key => store.has(key),
         set: (key, value) => store.set(key, value),
         remove: key => store.delete(key),
@@ -66,6 +67,10 @@ jest.mock('react-native-reanimated', () => {
     withSpring: (value) => value,
   };
 });
+
+jest.mock('react-native-worklets', () => ({
+  scheduleOnRN: (fn, ...args) => fn(...args),
+}));
 
 // Keep the app smoke test isolated from native stores, devices and external APIs.
 jest.mock('react-native-iap', () => ({

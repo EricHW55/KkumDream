@@ -66,6 +66,7 @@ import type {
   DreamReactionType,
 } from '../types/dream';
 import { DREAM_REACTION_TYPES } from '../types/dream';
+import { isImagePending } from '../utils/dreams';
 
 const emptyReactionSummary: DreamReactionSummary[] = DREAM_REACTION_TYPES.map(
   reactionType => ({ reactionType, count: 0, reacted: false }),
@@ -133,7 +134,7 @@ export function DreamDetailScreen({ route, navigation }: Props) {
   const commentsQueryKey = ['dreams', dream.id, 'comments', token] as const;
   const commentsCacheKey = `comments:${dream.id}`;
   const reactionsQueryKey = ['dreams', dream.id, 'reactions', token] as const;
-  const { data: remoteComments = [] } = useQuery({
+  const { data: remoteComments } = useQuery({
     queryKey: commentsQueryKey,
     queryFn: () =>
       fetchDreamComments(dream.id, token).catch(
@@ -149,16 +150,14 @@ export function DreamDetailScreen({ route, navigation }: Props) {
   });
 
   useEffect(() => {
-    if (token) {
+    if (token && remoteComments) {
       writeCache(commentsCacheKey, remoteComments);
     }
   }, [commentsCacheKey, remoteComments, token]);
   const { data: reactionSummary = emptyReactionSummary } = useQuery({
     queryKey: reactionsQueryKey,
-    queryFn: () =>
-      fetchDreamReactions(dream.id, token).catch(() => emptyReactionSummary),
+    queryFn: () => fetchDreamReactions(dream.id, token),
     enabled: Boolean(token),
-    initialData: emptyReactionSummary,
     staleTime: 30 * 1000,
   });
   const mergeDreamUpdate = useCallback(
@@ -268,7 +267,7 @@ export function DreamDetailScreen({ route, navigation }: Props) {
     return () => clearTimeout(timer);
   }, [showFlipGuide]);
 
-  const visibleComments = remoteComments.filter(
+  const visibleComments = (remoteComments ?? []).filter(
     comment => comment.authorId !== dream.giverId,
   );
   const ownerComment =
@@ -910,10 +909,6 @@ function buildShareLinkMessage(dream: Dream, shareUrl: string) {
   const recipient = dream.receiverLabel?.trim();
   const recipientText = recipient ? `${recipient}에게 전하는 꿈` : '전하는 꿈';
   return `${recipientText}\n"${dream.shortMessage}"\n\n${shareUrl}\n\n링크를 열면 꿈드림 앱에서 선물받은 꿈을 받을 수 있어요.`;
-}
-
-function isImagePending(dream?: Dream) {
-  return dream?.imageStatus === 'queued' || dream?.imageStatus === 'generating';
 }
 
 function CommentItem({

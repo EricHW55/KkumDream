@@ -16,6 +16,7 @@ import {
   loadOutbox,
 } from '../data/dreamRepository';
 import { useSessionStore } from '../store/sessionStore';
+import { isImagePending } from '../utils/dreams';
 
 const boxes = {
   inbox: {
@@ -53,9 +54,7 @@ export function LibraryScreen({ box }: { box: keyof typeof boxes }) {
     initialDataUpdatedAt: () => config.updated(userId) || undefined,
     refetchInterval: q =>
       box === 'outbox' &&
-      q.state.data?.some(
-        d => d.imageStatus === 'queued' || d.imageStatus === 'generating',
-      )
+      q.state.data?.some(isImagePending)
         ? 5000
         : false,
   });
