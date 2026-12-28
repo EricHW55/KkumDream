@@ -53,7 +53,6 @@ import { useEntitlement, usePassInfo } from '../hooks/usePass';
 import { usePassPurchaseRecovery } from '../hooks/usePassPurchaseRecovery';
 import { useSessionStore } from '../store/sessionStore';
 import {
-  isAnyPushEnabled,
   useSettingsStore,
   type ArchiveColumns,
   type PushNotificationType,
@@ -61,10 +60,7 @@ import {
 } from '../store/settingsStore';
 import { colors } from '../theme/colors';
 import { interactionStyles } from '../theme/interactions';
-import {
-  registerPushToken,
-  unregisterPushToken,
-} from '../services/pushNotifications';
+import { unregisterPushToken } from '../services/pushNotifications';
 import {
   cancelMorningDreamReminder,
   scheduleMorningDreamReminder,
@@ -249,13 +245,7 @@ export function ProfileScreen() {
   };
 
   const handleTogglePush = (type: PushNotificationType, next: boolean) => {
-    const nextPushPreferences = {
-      ...pushPreferences,
-      [type]: next,
-    };
-    const hadAnyEnabled = isAnyPushEnabled(pushPreferences);
-    const willHaveAnyEnabled = isAnyPushEnabled(nextPushPreferences);
-
+    // PushNotificationRegistrar in App.tsx sends the change to the backend.
     setPushPreference(type, next);
 
     if (type === 'morning_dream_card') {
@@ -264,17 +254,6 @@ export function ProfileScreen() {
       } else {
         cancelMorningDreamReminder().catch(() => undefined);
       }
-    }
-
-    if (!token) {
-      return;
-    }
-    // Only flip the device token at the on/off boundary; per-type prefs are
-    // remembered locally.
-    if (willHaveAnyEnabled && !hadAnyEnabled) {
-      registerPushToken(token).catch(() => undefined);
-    } else if (!willHaveAnyEnabled && hadAnyEnabled) {
-      unregisterPushToken(token).catch(() => undefined);
     }
   };
 

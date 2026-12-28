@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import delete, select
@@ -17,6 +17,7 @@ from tests.test_social import pytestmark  # noqa: F401
 async def queue(monkeypatch):
     monkeypatch.setattr(image_worker, "generate_image_url", AsyncMock(return_value="https://x/i"))
     monkeypatch.setattr(image_worker, "store_generated_image", AsyncMock(return_value=("c", "t")))
+    monkeypatch.setattr(image_worker, "send_dream_ready_push", AsyncMock())
 
     created = []
 
@@ -85,6 +86,24 @@ async def test_success_stores_urls_and_cost(queue):
     assert await state(did) == ("succeeded", 1, "ready", [0.003])
 
 
+async def test_giver_is_notified_only_after_the_image_is_committed(queue):
+    add, state = queue
+    seen = []
+
+    async def push(session, giver_id, dream_id, title):
+        # A separate connection only sees what is already committed.
+        async with AsyncSessionLocal() as db:
+            dream = await db.get(Dream, UUID(dream_id))
+            seen.append((dream.giver_id == giver_id, dream.image_status, title))
+        raise RuntimeError("FCM down")
+
+    image_worker.send_dream_ready_push.side_effect = push
+    did = await add()
+    assert await image_worker.run_once()
+    assert seen == [(True, "ready", "t")]
+    assert await state(did) == ("succeeded", 1, "ready", [0.003])
+
+
 async def test_storage_failure_records_cost_and_stays_queued_until_the_last_attempt(queue):
     add, state = queue
     image_worker.store_generated_image.side_effect = RuntimeError("R2 down")
@@ -101,6 +120,7 @@ async def test_generation_failure_records_no_cost(queue):
     did = await add(attempts=1)
     assert await image_worker.run_once()
     assert await state(did) == ("failed", 2, "failed", [None])
+    image_worker.send_dream_ready_push.assert_not_awaited()
 
 
 @pytest.mark.parametrize(

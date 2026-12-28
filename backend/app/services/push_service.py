@@ -7,7 +7,7 @@ from uuid import UUID
 
 import firebase_admin
 from firebase_admin import credentials, messaging
-from sqlalchemy import select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -108,6 +108,24 @@ async def send_dream_claimed_push(
     )
 
 
+async def send_dream_ready_push(
+    session: AsyncSession,
+    giver_id: UUID,
+    dream_id: str,
+    dream_title: str,
+) -> None:
+    await _send_user_pushes(
+        session=session,
+        recipient_ids=[giver_id],
+        title="전한 꿈의 장면이 완성됐어요",
+        body=f'"{dream_title}"에 그려진 장면을 확인해보세요.',
+        dream_id=dream_id,
+        notification_type="dream_ready",
+        channel_id=DREAM_ACTIVITY_CHANNEL_ID,
+        priority="normal",
+    )
+
+
 async def _send_user_pushes(
     session: AsyncSession,
     recipient_ids: Sequence[UUID],
@@ -128,6 +146,10 @@ async def _send_user_pushes(
                 select(DeviceToken.token).where(
                     DeviceToken.user_id.in_(unique_recipient_ids),
                     DeviceToken.enabled.is_(True),
+                    or_(
+                        DeviceToken.notification_types.is_(None),
+                        DeviceToken.notification_types.contains([notification_type]),
+                    ),
                 )
             )
         ).all()

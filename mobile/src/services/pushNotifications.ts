@@ -2,24 +2,38 @@ import messaging from '@react-native-firebase/messaging';
 import { PermissionsAndroid, Platform } from 'react-native';
 
 import { registerDeviceToken, unregisterDeviceToken } from '../api/devices';
+import { getEnabledServerPushTypes } from '../store/settingsStore';
 
 let tokenRefreshUnsubscribe: (() => void) | null = null;
+let lastRequest: Promise<unknown> = Promise.resolve();
 
-export async function registerPushToken(appToken: string) {
+// Quick toggles must reach the server in order, or an older setting could win.
+function runInOrder<T>(task: () => Promise<T>): Promise<T> {
+  const result = lastRequest.then(task);
+  lastRequest = result.catch(() => undefined);
+  return result;
+}
+
+export function registerPushToken(appToken: string) {
+  return runInOrder(() => register(appToken));
+}
+
+export function unregisterPushToken(appToken: string) {
+  return runInOrder(() => unregister(appToken));
+}
+
+async function register(appToken: string) {
   const fcmToken = await getFcmToken();
   if (!fcmToken) {
     return null;
   }
 
-  await registerDeviceToken(
-    { platform: getPlatform(), token: fcmToken },
-    appToken,
-  );
+  await sendRegistration(fcmToken, appToken);
   watchTokenRefresh(appToken);
   return fcmToken;
 }
 
-export async function unregisterPushToken(appToken: string) {
+async function unregister(appToken: string) {
   stopWatchingTokenRefresh();
   try {
     const fcmToken = await messaging().getToken();
@@ -84,11 +98,21 @@ function watchTokenRefresh(appToken: string) {
   }
 
   tokenRefreshUnsubscribe = messaging().onTokenRefresh(nextToken => {
-    registerDeviceToken(
-      { platform: getPlatform(), token: nextToken },
-      appToken,
-    ).catch(() => undefined);
+    runInOrder(() => sendRegistration(nextToken, appToken)).catch(
+      () => undefined,
+    );
   });
+}
+
+function sendRegistration(fcmToken: string, appToken: string) {
+  return registerDeviceToken(
+    {
+      platform: getPlatform(),
+      token: fcmToken,
+      notificationTypes: getEnabledServerPushTypes(),
+    },
+    appToken,
+  );
 }
 
 function getPlatform() {

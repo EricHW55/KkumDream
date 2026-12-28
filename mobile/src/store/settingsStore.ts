@@ -4,7 +4,10 @@ import { readCache, writeCache } from '../data/cache';
 
 export type ArchiveColumns = 2 | 3 | 4;
 
-/** Push notification kinds, mirroring the backend `notificationType` values. */
+/**
+ * Push notification kinds, mirroring the backend `notificationType` values.
+ * `morning_dream_card` is the exception: the device schedules it by itself.
+ */
 export type PushNotificationType =
   | 'dream_given'
   | 'dream_ready'
@@ -92,9 +95,9 @@ type SettingsState = {
 };
 
 /**
- * User-facing app preferences kept on-device only (MMKV). These are
- * intentionally not synced to the backend — if the app is reinstalled the
- * user simply sets them again.
+ * User-facing app preferences kept on-device (MMKV) — if the app is reinstalled
+ * the user simply sets them again. The backend only learns the enabled push
+ * kinds, which are sent along with the device token.
  */
 export const useSettingsStore = create<SettingsState>(set => ({
   pushPreferences: readPushPreferences(),
@@ -118,4 +121,11 @@ export const useSettingsStore = create<SettingsState>(set => ({
 
 export function isAnyPushEnabled(preferences: PushPreferences): boolean {
   return Object.values(preferences).some(Boolean);
+}
+
+export function getEnabledServerPushTypes(): PushNotificationType[] {
+  const { pushPreferences } = useSettingsStore.getState();
+  return (Object.keys(pushPreferences) as PushNotificationType[]).filter(
+    type => type !== 'morning_dream_card' && pushPreferences[type],
+  );
 }

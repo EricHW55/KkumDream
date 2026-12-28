@@ -221,9 +221,7 @@ function navigateWhenReady(navigate: () => void, attempts = 10) {
 
 function PushNotificationRegistrar() {
   const token = useSessionStore(state => state.token);
-  const pushEnabled = useSettingsStore(state =>
-    isAnyPushEnabled(state.pushPreferences),
-  );
+  const pushPreferences = useSettingsStore(state => state.pushPreferences);
 
   useEffect(() => {
     if (!token) {
@@ -231,9 +229,9 @@ function PushNotificationRegistrar() {
       return;
     }
 
-    // Keep the backend device token in sync with the local push preference so
-    // a disabled toggle survives app restarts.
-    if (pushEnabled) {
+    // Runs on launch and on every toggle, so the backend always has the current
+    // choice of notification kinds for this device.
+    if (isAnyPushEnabled(pushPreferences)) {
       registerPushToken(token).catch(() => undefined);
     } else {
       unregisterPushToken(token).catch(() => undefined);
@@ -241,7 +239,7 @@ function PushNotificationRegistrar() {
     return () => {
       stopWatchingTokenRefresh();
     };
-  }, [pushEnabled, token]);
+  }, [pushPreferences, token]);
 
   return null;
 }
