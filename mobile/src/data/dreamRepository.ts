@@ -9,12 +9,10 @@ import {
   type ApiRoomDreamPage,
   type ApiDreamRoom,
 } from '../api/rooms';
-import { mockDreams } from '../mocks/dreams';
-import { mockGroupMessages, mockGroupRooms } from '../mocks/groups';
 import type { Dream } from '../types/dream';
 import type { GroupRoom } from '../types/group';
-import { LOCAL_MOCK_USER_ID } from './currentUser';
 import { getCacheUpdatedAt, hasCache, readCache, writeCache } from './cache';
+import { colorForId } from './members';
 
 const DREAM_LIST_CACHE_LIMIT = 60;
 
@@ -32,7 +30,7 @@ export type CachedRoomDreamPage = {
 };
 
 export function getCachedRooms(userId?: string | null) {
-  return readCache<GroupRoom[]>(CACHE_KEYS.rooms(userId)) ?? getMockRooms(userId);
+  return readCache<GroupRoom[]>(CACHE_KEYS.rooms(userId)) ?? [];
 }
 
 export async function loadRooms(token?: string | null, userId?: string | null) {
@@ -88,7 +86,7 @@ export async function leaveGroupRoom(
 }
 
 export function getCachedInbox(userId?: string | null) {
-  return readCache<Dream[]>(CACHE_KEYS.inbox(userId)) ?? getMockInbox(userId);
+  return readCache<Dream[]>(CACHE_KEYS.inbox(userId)) ?? [];
 }
 
 export function hasCachedInbox(userId?: string | null) {
@@ -109,7 +107,7 @@ export async function loadInbox(token?: string | null, userId?: string | null) {
 }
 
 export function getCachedOutbox(userId?: string | null) {
-  return readCache<Dream[]>(CACHE_KEYS.outbox(userId)) ?? getMockOutbox(userId);
+  return readCache<Dream[]>(CACHE_KEYS.outbox(userId)) ?? [];
 }
 
 export function hasCachedOutbox(userId?: string | null) {
@@ -145,10 +143,7 @@ export function getCachedRoomDreamPage(roomId: string, userId?: string | null): 
       nextCursor: cachedPage.nextCursor ?? null,
     };
   }
-  return {
-    dreams: sortDreamsOldestFirst(getSeedRoomDreams(roomId, userId)),
-    nextCursor: null,
-  };
+  return { dreams: [], nextCursor: null };
 }
 
 export async function loadRoomDreamPage(
@@ -256,35 +251,6 @@ function toGroupRoom(room: ApiDreamRoom): GroupRoom {
   };
 }
 
-const fallbackColors = ['#6F61AD', '#9B8AC7', '#9BDDEB', '#8ED7E8', '#76CDBA'];
-
-function colorForId(id: string) {
-  const total = Array.from(id).reduce((sum, char) => sum + char.charCodeAt(0), 0);
-  return fallbackColors[total % fallbackColors.length];
-}
-
-function getMockRooms(userId?: string | null) {
-  return userId ? [] : mockGroupRooms;
-}
-
-function getMockInbox(userId?: string | null) {
-  return userId ? [] : mockDreams.filter(dream => dream.receiverId === LOCAL_MOCK_USER_ID);
-}
-
-function getMockOutbox(userId?: string | null) {
-  return userId ? [] : mockDreams.filter(dream => dream.giverId === LOCAL_MOCK_USER_ID);
-}
-
-function getSeedRoomDreams(roomId: string, userId?: string | null) {
-  if (userId) {
-    return [];
-  }
-  const dreamIds = mockGroupMessages
-    .filter(message => message.groupId === roomId)
-    .map(message => message.dreamId);
-  return mockDreams.filter(dream => dreamIds.includes(dream.id));
-}
-
 function formatActivityLabel(value: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) {
@@ -303,5 +269,5 @@ function formatActivityLabel(value: string) {
 }
 
 function scopedKey(userId: string | null | undefined, key: string) {
-  return userId ? `users:${userId}:${key}` : `mock:${key}`;
+  return `users:${userId ?? 'signed-out'}:${key}`;
 }

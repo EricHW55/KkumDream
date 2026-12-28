@@ -11,7 +11,7 @@ import {
   withGeneratedPreview,
 } from '../src/components/DreamFrontPreview';
 import { DreamLibraryView } from '../src/components/DreamLibraryView';
-import { mockDreams } from '../src/mocks/dreams';
+import { dreamFixture } from '../__fixtures__/dream';
 import { useSessionStore } from '../src/store/sessionStore';
 import { useSettingsStore } from '../src/store/settingsStore';
 import type { Dream } from '../src/types/dream';
@@ -33,7 +33,7 @@ jest.mock('../src/components/Favorites', () => ({ FavoriteButton: () => null }))
 
 const upload = uploadDreamFrontPreview as jest.Mock;
 const card = (id: string, extra: Partial<Dream> = {}): Dream => ({
-  ...mockDreams[0],
+  ...dreamFixture,
   id,
   status: 'given',
   isHidden: false,

@@ -22,7 +22,7 @@ import Svg, {
   Stop,
 } from 'react-native-svg';
 
-import { ApiError } from '../api/httpClient';
+import { retryTransient } from '../api/httpClient';
 import { colors } from '../theme/colors';
 import { handwritingFont } from '../theme/typography';
 import type {
@@ -43,48 +43,11 @@ const reactionMeta: Record<
   dream: { accessibilityLabel: '꿈같아요 반응' },
 };
 const REACTION_SAVE_RETRY_DELAYS_MS = [800, 1600, 3000];
-const RETRYABLE_REACTION_SAVE_STATUSES = new Set([502, 503, 504]);
 
 type DesiredReaction = {
   reactionType: DreamReactionType;
   reacted: boolean;
 };
-
-function wait(ms: number) {
-  return new Promise<void>(resolve => {
-    setTimeout(resolve, ms);
-  });
-}
-
-function isRetryableReactionSaveError(error: unknown) {
-  if (error instanceof ApiError) {
-    return RETRYABLE_REACTION_SAVE_STATUSES.has(error.status);
-  }
-  return error instanceof Error && error.message === 'Network request failed';
-}
-
-async function retryReactionSave<T>(request: () => Promise<T>) {
-  let lastError: unknown;
-  for (
-    let attempt = 0;
-    attempt <= REACTION_SAVE_RETRY_DELAYS_MS.length;
-    attempt += 1
-  ) {
-    try {
-      return await request();
-    } catch (error) {
-      lastError = error;
-      const shouldRetry =
-        attempt < REACTION_SAVE_RETRY_DELAYS_MS.length &&
-        isRetryableReactionSaveError(error);
-      if (!shouldRetry) {
-        throw error;
-      }
-      await wait(REACTION_SAVE_RETRY_DELAYS_MS[attempt]);
-    }
-  }
-  throw lastError;
-}
 
 type ReactionState = {
   counts: Record<DreamReactionType, number>;
@@ -181,8 +144,9 @@ export function ReactionBar({ summary, disabled = false, onToggle }: ReactionBar
         const desired = pendingSaveRef.current;
         pendingSaveRef.current = null;
         try {
-          const result = await retryReactionSave(() =>
-            onToggle(desired.reactionType, desired.reacted),
+          const result = await retryTransient(
+            () => onToggle(desired.reactionType, desired.reacted),
+            REACTION_SAVE_RETRY_DELAYS_MS,
           );
           const serverState = toState(result.summary);
           committedRef.current = serverState;

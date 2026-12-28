@@ -50,7 +50,6 @@ import {
   loadRooms,
   updateGroupRoom,
 } from '../data/dreamRepository';
-import { isCurrentUserId } from '../data/currentUser';
 import { getDisplayMember } from '../data/members';
 import type { RootStackParamList } from '../navigation/types';
 import { useSessionStore } from '../store/sessionStore';
@@ -1070,7 +1069,7 @@ const DreamMessage = memo(function DreamMessage({
     ? members.find(member => member.id === dream.receiverId) ??
       getDisplayMember(dream.receiverId, sessionUserId)
     : null;
-  const isMine = isCurrentUserId(dream.giverId, sessionUserId);
+  const isMine = dream.giverId === sessionUserId;
   const senderName = isMine ? '나' : sender.name;
   const cardWidth = Math.min(Math.floor(windowWidth * 0.56), 260);
   const cardHeight = Math.round(cardWidth / DREAM_CARD_ASPECT_RATIO);

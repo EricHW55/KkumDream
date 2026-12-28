@@ -5,7 +5,7 @@ import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import {PullRefresh} from '../src/components/PullRefresh';
 import {FavoriteButton} from '../src/components/Favorites';
 import {useSessionStore} from '../src/store/sessionStore';
-import {mockDreams} from '../src/mocks/dreams';
+import { dreamFixture } from '../__fixtures__/dream';
 import {useRoomChat} from '../src/data/useRoomChat';
 
 test('Android nested scroll view survives repeated refresh gestures during a slow request', async()=>{
@@ -34,7 +34,7 @@ test('archive and detail share a single write, failure retains the saved state',
  const alert=jest.spyOn(Alert,'alert').mockImplementation(()=>{});
  let tree!:ReactTestRenderer;
  try{
- const dream={...mockDreams[0],id:'d',giverId:'a',status:'given' as const};
+ const dream={...dreamFixture,id:'d',giverId:'a',status:'given' as const};
  await act(async()=>{tree=create(<QueryClientProvider client={client}><FavoriteButton dream={dream}/><FavoriteButton dream={dream} overlay/></QueryClientProvider>);});
  const buttons=tree.root.findAll(n=>n.props.accessibilityRole==='checkbox' && typeof n.props.onPress==='function');
  expect(buttons.length).toBeGreaterThanOrEqual(2);

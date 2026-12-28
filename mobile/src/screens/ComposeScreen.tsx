@@ -76,9 +76,7 @@ import {
   type ComposeToneValue,
 } from '../data/composeDraftCache';
 import { getCachedRooms, loadRooms } from '../data/dreamRepository';
-import { LOCAL_MOCK_USER_ID } from '../data/currentUser';
-import { getDisplayMember, getSeedFriends } from '../data/members';
-import { buildMockDraft } from '../mocks/dreams';
+import { getDisplayMember } from '../data/members';
 import type { RootStackParamList } from '../navigation/types';
 import { useDesignLock, usePassInfo } from '../hooks/usePass';
 import { usePassModalStore } from '../store/passModalStore';
@@ -204,7 +202,7 @@ export function ComposeScreen({ navigation }: Props) {
   const queryClient = useQueryClient();
   const token = useSessionStore(state => state.token);
   const sessionUserId = useSessionStore(state => state.userId);
-  const currentUserId = sessionUserId ?? LOCAL_MOCK_USER_ID;
+  const currentUserId = sessionUserId ?? '';
   const initialComposeSnapshot = useMemo(
     () => readComposeDraftSnapshot(sessionUserId),
     [sessionUserId],
@@ -586,11 +584,7 @@ export function ComposeScreen({ navigation }: Props) {
       });
     });
 
-    const availableFriends = Array.from(membersById.values());
-    if (availableFriends.length > 0 || sessionUserId) {
-      return availableFriends;
-    }
-    return getSeedFriends();
+    return Array.from(membersById.values());
   }, [currentUserId, rooms, sessionUserId]);
   const filteredFriends = useMemo(() => {
     const keyword = friendSearch.trim().toLowerCase();
@@ -890,15 +884,12 @@ export function ComposeScreen({ navigation }: Props) {
         token,
       );
     } catch (error) {
-      if (token) {
-        setActionError(
-          error instanceof Error
-            ? error.message
-            : '카드 미리보기를 만들지 못했어요.',
-        );
-        return;
-      }
-      nextDraft = buildMockDraft(input, mood, requestDesign, storyLength);
+      setActionError(
+        error instanceof Error
+          ? error.message
+          : '카드 미리보기를 만들지 못했어요.',
+      );
+      return;
     } finally {
       setIsGenerating(false);
     }
@@ -951,21 +942,6 @@ export function ComposeScreen({ navigation }: Props) {
     const summary = shortMessage;
     const requestDesign = normalizeDreamDesign(selectedDesign);
     setSelectedDesign(requestDesign);
-    const nextDraft = {
-      ...draft,
-      title,
-      shortMessage,
-      story,
-      summary,
-      design: requestDesign,
-    };
-
-    if (!token) {
-      setDraft(nextDraft);
-      setIsEditOpen(false);
-      return;
-    }
-
     setActionError(null);
     setIsSavingEdit(true);
     try {

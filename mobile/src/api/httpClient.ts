@@ -69,6 +69,31 @@ async function sendRequest(
   return response;
 }
 
+// A gateway restart or a dropped connection, not an answer from the API.
+function isTransientError(error: unknown) {
+  if (error instanceof ApiError) {
+    return [502, 503, 504].includes(error.status);
+  }
+  return error instanceof Error && error.message === 'Network request failed';
+}
+
+export async function retryTransient<T>(
+  request: () => Promise<T>,
+  delaysMs: number[],
+): Promise<T> {
+  for (const delay of delaysMs) {
+    try {
+      return await request();
+    } catch (error) {
+      if (!isTransientError(error)) {
+        throw error;
+      }
+      await new Promise<void>(resolve => setTimeout(resolve, delay));
+    }
+  }
+  return request();
+}
+
 function getErrorMessage(status: number, body: string) {
   if (!body) {
     return `Request failed: ${status}`;

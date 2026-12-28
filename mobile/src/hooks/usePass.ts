@@ -3,7 +3,6 @@ import { useQuery } from '@tanstack/react-query';
 
 import { fetchEntitlement, fetchPassInfo } from '../api/billing';
 import { useSessionStore } from '../store/sessionStore';
-import type { DreamDesign } from '../types/dream';
 
 export function usePassInfo() {
   return useQuery({
@@ -15,17 +14,13 @@ export function usePassInfo() {
 
 export function useEntitlement() {
   const token = useSessionStore(state => state.token);
+  const userId = useSessionStore(state => state.userId);
   return useQuery({
-    queryKey: ['entitlement'],
+    queryKey: ['entitlement', userId],
     queryFn: () => fetchEntitlement(token),
     enabled: !!token,
     staleTime: 1000 * 60 * 5,
   });
-}
-
-export function useHasPass(): boolean {
-  const { data } = useEntitlement();
-  return data?.active ?? false;
 }
 
 /**
@@ -35,52 +30,24 @@ export function useHasPass(): boolean {
  */
 export function useDesignLock() {
   const { data: passInfo } = usePassInfo();
-  const hasPass = useHasPass();
+  const { data: entitlement } = useEntitlement();
+  const hasPass = entitlement?.active ?? false;
 
   return useMemo(() => {
     const free = passInfo?.freeDesign;
-    const locked = (
-      kind:
-        | 'cardColors'
-        | 'cardFrames'
-        | 'fontStyles'
-        | 'imageTextures'
-        | 'letterPapers',
-      value: string,
-    ): boolean => {
-      if (hasPass || !free) {
-        return false;
-      }
-      const freeValues = free[kind];
-      if (!freeValues) {
-        return false;
-      }
-      return !freeValues.includes(value);
-    };
-
-    const listLocked = (freeValues: string[] | undefined, value: string): boolean => {
-      if (hasPass || !freeValues) {
-        return false;
-      }
-      return !freeValues.includes(value);
-    };
+    const locked = (freeValues: string[] | undefined, value: string) =>
+      !hasPass && freeValues !== undefined && !freeValues.includes(value);
 
     return {
-      hasPass,
-      isColorLocked: (value: string) => locked('cardColors', value),
-      isFrameLocked: (value: string) => locked('cardFrames', value),
-      isFontLocked: (value: string) => locked('fontStyles', value),
-      isImageTextureLocked: (value: string) => locked('imageTextures', value),
-      isLetterPaperLocked: (value: string) => locked('letterPapers', value),
-      isDesignLocked: (design: DreamDesign) =>
-        locked('cardColors', design.cardColor) ||
-        locked('cardFrames', design.cardFrame) ||
-        locked('fontStyles', design.fontStyle) ||
-        locked('imageTextures', design.imageTexture) ||
-        locked('letterPapers', design.letterPaper),
-      isToneLocked: (value: string) => listLocked(passInfo?.freeTones, value),
+      isColorLocked: (value: string) => locked(free?.cardColors, value),
+      isFrameLocked: (value: string) => locked(free?.cardFrames, value),
+      isFontLocked: (value: string) => locked(free?.fontStyles, value),
+      isImageTextureLocked: (value: string) =>
+        locked(free?.imageTextures, value),
+      isLetterPaperLocked: (value: string) => locked(free?.letterPapers, value),
+      isToneLocked: (value: string) => locked(passInfo?.freeTones, value),
       isStoryLengthLocked: (value: string) =>
-        listLocked(passInfo?.freeStoryLengths, value),
+        locked(passInfo?.freeStoryLengths, value),
       isPrivatePostscriptLocked: () =>
         !hasPass && (passInfo?.privatePostscriptRequiresPass ?? false),
     };

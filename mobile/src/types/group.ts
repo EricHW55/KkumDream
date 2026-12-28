@@ -19,11 +19,3 @@ export interface GroupRoom {
   latestDreamId: string | null;
   todayGiverIds: string[];
 }
-
-export interface GroupDreamMessage {
-  id: string;
-  groupId: string;
-  senderId: string;
-  dreamId: string;
-  sentAtLabel: string;
-}

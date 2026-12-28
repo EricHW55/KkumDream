@@ -32,7 +32,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { deleteAccount, updateProfile, uploadProfileImage } from '../api/auth';
 import { fetchEntitlement, getPlatformPassProductId } from '../api/billing';
 import { claimDream } from '../api/dreams';
-import { ApiError } from '../api/httpClient';
+import { retryTransient } from '../api/httpClient';
 import { fetchBlockedUsers, unblockUser } from '../api/safety';
 import { signOutGoogle } from '../auth/googleSignIn';
 import { useConfirmDialog } from '../components/ConfirmDialog';
@@ -80,7 +80,6 @@ const SETTINGS_PANEL_COLLAPSED_GAP = -12;
 const BLOCK_PANEL_MAX_HEIGHT = 520;
 const BLOCK_PANEL_COLLAPSED_GAP = -12;
 const PROFILE_SAVE_RETRY_DELAYS_MS = [900, 1800, 3200, 5000];
-const RETRYABLE_PROFILE_SAVE_STATUSES = new Set([502, 503, 504]);
 
 const PUSH_NOTIFICATION_ITEMS: {
   type: PushNotificationType;
@@ -119,42 +118,6 @@ function shiftWakeReminderTime(
     hour: Math.floor(nextMinutes / 60),
     minute: nextMinutes % 60,
   };
-}
-
-function wait(ms: number) {
-  return new Promise<void>(resolve => {
-    setTimeout(resolve, ms);
-  });
-}
-
-function isRetryableProfileSaveError(error: unknown) {
-  if (error instanceof ApiError) {
-    return RETRYABLE_PROFILE_SAVE_STATUSES.has(error.status);
-  }
-  return error instanceof Error && error.message === 'Network request failed';
-}
-
-async function retryProfileSaveRequest<T>(request: () => Promise<T>) {
-  let lastError: unknown;
-  for (
-    let attempt = 0;
-    attempt <= PROFILE_SAVE_RETRY_DELAYS_MS.length;
-    attempt += 1
-  ) {
-    try {
-      return await request();
-    } catch (error) {
-      lastError = error;
-      const shouldRetry =
-        attempt < PROFILE_SAVE_RETRY_DELAYS_MS.length &&
-        isRetryableProfileSaveError(error);
-      if (!shouldRetry) {
-        throw error;
-      }
-      await wait(PROFILE_SAVE_RETRY_DELAYS_MS[attempt]);
-    }
-  }
-  throw lastError;
 }
 
 const CARD_SIZE_OPTIONS: {
@@ -548,7 +511,7 @@ export function ProfileScreen() {
       const restored = await recoverPassPurchases();
       const nextEntitlement = token ? await fetchEntitlement(token) : null;
       if (nextEntitlement) {
-        queryClient.setQueryData(['entitlement'], nextEntitlement);
+        queryClient.setQueryData(['entitlement', userId], nextEntitlement);
       }
       setPassStatus(
         restored > 0 || nextEntitlement?.active
@@ -598,21 +561,21 @@ export function ProfileScreen() {
           }
         : null;
       if (profileImageToUpload) {
-        const uploadedUser = await retryProfileSaveRequest(() =>
-          uploadProfileImage(profileImageToUpload, token),
+        const uploadedUser = await retryTransient(
+          () => uploadProfileImage(profileImageToUpload, token),
+          PROFILE_SAVE_RETRY_DELAYS_MS,
         );
         nextProfileImageUrl =
           uploadedUser.profileImageUrl ?? DEFAULT_PROFILE_AVATAR;
       }
 
-      const nextUser = await retryProfileSaveRequest(() =>
-        updateProfile(
-          {
-            nickname,
-            profileImageUrl: nextProfileImageUrl,
-          },
-          token,
-        ),
+      const nextUser = await retryTransient(
+        () =>
+          updateProfile(
+            { nickname, profileImageUrl: nextProfileImageUrl },
+            token,
+          ),
+        PROFILE_SAVE_RETRY_DELAYS_MS,
       );
       updateUser(nextUser);
       setPendingProfileImage(null);
