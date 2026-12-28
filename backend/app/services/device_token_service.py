@@ -27,6 +27,7 @@ async def register_device_token(
             platform=payload.platform,
             token=payload.token,
             enabled=True,
+            notification_types=payload.notification_types,
             last_seen_at=now,
             updated_at=now,
         )
@@ -34,6 +35,7 @@ async def register_device_token(
     else:
         device_token.user_id = user_id
         device_token.enabled = True
+        device_token.notification_types = payload.notification_types
         device_token.last_seen_at = now
         device_token.updated_at = now
 

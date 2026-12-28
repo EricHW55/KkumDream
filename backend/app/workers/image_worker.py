@@ -13,6 +13,7 @@ from app.services.image_generation_service import (
     estimate_image_generation_cost,
     generate_image_url,
 )
+from app.services.push_service import send_dream_ready_push
 from app.services.storage_service import store_generated_image
 
 logger = logging.getLogger(__name__)
@@ -119,6 +120,13 @@ async def run_once() -> bool:
         finally:
             job.updated_at = datetime.now(UTC)
             await session.commit()
+
+        if job.status == "succeeded":
+            try:
+                await send_dream_ready_push(session, dream.giver_id, str(dream.id), dream.title)
+            except Exception:  # noqa: BLE001
+                # The image is already committed; a missed push must not look like a failed run.
+                logger.exception("Failed to send dream_ready push")
         return True
 
 
