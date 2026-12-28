@@ -40,6 +40,8 @@ const TAB_BAR_SEPARATOR_HEIGHT = 18;
 const linking: LinkingOptions<RootStackParamList> = {
   prefixes: ['kkumdream://', 'https://kkumdream.app'],
   config: {
+    // Links opened from a cold start get home underneath, so back works.
+    initialRouteName: 'MainTabs',
     screens: {
       ClaimDream: 'd/:dreamId',
       JoinRoom: 'r/:inviteCode',
