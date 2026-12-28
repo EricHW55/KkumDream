@@ -1,4 +1,3 @@
-import { mockDreams } from './dreams';
 import type { GroupDreamMessage, GroupMember, GroupRoom } from '../types/group';
 
 export const mockMembers: GroupMember[] = [
@@ -98,19 +97,3 @@ export const mockGroupMessages: GroupDreamMessage[] = [
     sentAtLabel: '토, 5월 2 오후 10:12',
   },
 ];
-
-export function getMember(memberId: string) {
-  return mockMembers.find(member => member.id === memberId) ?? mockMembers[0];
-}
-
-export function getGroupRoom(groupId: string) {
-  return mockGroupRooms.find(room => room.id === groupId) ?? null;
-}
-
-export function getDream(dreamId: string) {
-  return mockDreams.find(dream => dream.id === dreamId) ?? mockDreams[0];
-}
-
-export function getGroupMessages(groupId: string) {
-  return mockGroupMessages.filter(message => message.groupId === groupId);
-}

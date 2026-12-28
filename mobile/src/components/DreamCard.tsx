@@ -1938,15 +1938,6 @@ const styles = StyleSheet.create({
   darkNotePaper: {
     backgroundColor: 'rgba(255,255,255,0.08)',
   },
-  fromToCell: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: 6,
-  },
-  fromToCellRight: {
-    justifyContent: 'flex-start',
-  },
   fromToLabel: {
     fontSize: 7.5,
     fontWeight: '700',

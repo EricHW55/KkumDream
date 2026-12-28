@@ -73,5 +73,3 @@ export const colors = {
   warning: '#DDAF58',
   error: '#D97E8E',
 } as const;
-
-export type AppColor = keyof typeof colors;

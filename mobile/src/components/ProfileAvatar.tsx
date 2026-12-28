@@ -54,10 +54,6 @@ export function normalizeProfileAvatarValue(value?: string | null) {
   return trimmed || DEFAULT_PROFILE_AVATAR;
 }
 
-export function isRemoteProfileImage(value?: string | null) {
-  return /^https?:\/\//i.test(value?.trim() ?? '');
-}
-
 export function isProfileImageUri(value?: string | null) {
   return /^(https?|file|content|ph):\/\//i.test(value?.trim() ?? '');
 }

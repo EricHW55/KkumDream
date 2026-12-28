@@ -853,12 +853,6 @@ const styles = StyleSheet.create({
     backgroundColor: 'transparent',
     overflow: 'hidden',
   },
-  latestMood: {
-    color: colors.primaryDark,
-    ...handwritingFont('700'),
-    fontSize: 16,
-    includeFontPadding: false,
-  },
   emptyDreamBadge: {
     width: 36,
     height: 36,

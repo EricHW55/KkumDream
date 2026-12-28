@@ -14,6 +14,3 @@ export const nanumDahaengWeightFonts = {
   extrabold: 'NanumDaHaengCeExtraBold',
   heavy: 'NanumDaHaengCeHeavy',
 } as const;
-
-export type NanumHandwritingFont =
-  (typeof nanumHandwritingFonts)[keyof typeof nanumHandwritingFonts];

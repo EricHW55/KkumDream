@@ -129,10 +129,6 @@ export async function loadOutbox(token?: string | null, userId?: string | null) 
   return dreams;
 }
 
-export function getCachedRoomDreams(roomId: string, userId?: string | null) {
-  return getCachedRoomDreamPage(roomId, userId).dreams;
-}
-
 export function getCachedRoomDreamPage(roomId: string, userId?: string | null): CachedRoomDreamPage {
   const cachedPage = readCache<CachedRoomDreamPage | Dream[]>(
     CACHE_KEYS.roomDreams(roomId, userId),

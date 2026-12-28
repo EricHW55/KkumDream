@@ -59,32 +59,14 @@ Canonical tokens live in [`mobile/src/theme/typography.ts`](../mobile/src/theme/
 
 ### Font families
 
-| Token | Korean preferred | English/metadata preferred |
-|---|---|---|
-| `fontFamily.korean` | Pretendard / SUIT | falls back to system |
-| `fontFamily.mono` | — | Menlo / monospace |
-| `fontFamily.serif` | — | Georgia / serif |
-| `fontFamily.handwritten` | — | Marker Felt / casual |
-
-To ship Pretendard or SUIT to production, drop the `.otf` files into
-`mobile/android/app/src/main/assets/fonts/` and link them on iOS, then
-remove the system fallback in `typography.ts`.
-
-### Text presets (`textStyle`)
-
-| Preset | Used for |
+| Token | Font |
 |---|---|
-| `display` | Hero screen titles, large stamp values |
-| `title` | Card title, section header |
-| `subtitle` | "오늘 내가 꾼 꿈에 너를 초대합니다" copy line |
-| `body` | Default UI text |
-| `caption` | Small helper text |
-| `metaLabel` | "FROM" / "TO" / "MOOD" — small monospaced |
-| `metaValue` | The value next to a metaLabel |
-| `wordmark` | "✦ 꿈드림 ✦" |
-| `storyBody` | Back-of-card story paragraph |
+| `fontFamily.korean`, `fontFamily.handwritten` | NanumDaHaengCe (bundled) |
+| `fontFamily.mono` | Menlo / monospace |
+| `fontFamily.serif` | Georgia / serif |
 
-Reach for a preset before writing inline font properties.
+Use `handwritingFont(weight)` for weighted handwriting: Android applies the
+native weight and iOS picks the matching baked face.
 
 ## 4. Card Anatomy
 
@@ -143,8 +125,6 @@ A sample AI image prompt template:
 
 ## 6. UI Principles
 
-Captured in code at [`mobile/src/theme/index.ts`](../mobile/src/theme/index.ts) under `principles`:
-
 - **Card-first.** The card is the content; screens are containers.
 - **Card-only rooms.** Dream rooms hold dream cards. No free-text chat
   bubbles.
@@ -155,8 +135,6 @@ Captured in code at [`mobile/src/theme/index.ts`](../mobile/src/theme/index.ts) 
   marketing-y, remove rather than add.
 
 ## 7. What To Avoid
-
-Mirrored in code at [`mobile/src/theme/index.ts`](../mobile/src/theme/index.ts) under `avoid`:
 
 | Anti-pattern | What it looks like in our app |
 |---|---|
@@ -174,33 +152,22 @@ the app toward one of the above. Prefer the dream-stamp metaphor.
 ## 8. Using the System in Code
 
 ```ts
-import { colors, textStyle, spacing, radius, designSystem } from '../theme';
+import { colors } from '../theme/colors';
+import { handwritingFont } from '../theme/typography';
 
 const styles = StyleSheet.create({
-  paper: {
-    backgroundColor: colors.cardPaperAlt,
-    borderRadius: radius.card,
-    padding: spacing.md,
-  },
   title: {
-    ...textStyle.title,
+    ...handwritingFont('700'),
     color: colors.textPrimary,
-  },
-  meta: {
-    ...textStyle.metaLabel,
-    color: colors.textSecondary,
   },
 });
 ```
-
-For one-off prototyping you can also do `designSystem.colors.inkDeep`
-to keep the import surface minimal.
 
 ## 9. Adding to the System
 
 When introducing a new token:
 
-1. Add the hex to `palette` (or text preset to `textStyle`).
+1. Add the hex to `palette`.
 2. Expose it through `colors` if it deserves an application-facing
    name.
 3. Document the use in this file.

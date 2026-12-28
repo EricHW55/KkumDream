@@ -3868,9 +3868,6 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingBottom: 8,
   },
-  friendList: {
-    gap: 10,
-  },
   friendItem: {
     minHeight: 58,
     borderRadius: 18,

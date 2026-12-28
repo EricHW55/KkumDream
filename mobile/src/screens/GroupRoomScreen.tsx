@@ -1451,14 +1451,6 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     justifyContent: 'center',
   },
-  dateDivider: {
-    alignSelf: 'center',
-    color: colors.textMuted,
-    ...handwritingFont('700'),
-    fontSize: 16,
-    includeFontPadding: false,
-    marginBottom: 2,
-  },
   historyLoadingText: {
     marginBottom: 10,
     textAlign: 'center',
@@ -1521,61 +1513,6 @@ const styles = StyleSheet.create({
   },
   dreamBubble: {
     backgroundColor: 'transparent',
-  },
-  myDreamBubble: {
-    backgroundColor: 'transparent',
-  },
-  previewWrap: {
-    height: 182,
-    backgroundColor: colors.lavenderTint,
-    borderRadius: 8,
-    borderWidth: 1.2,
-    overflow: 'hidden',
-  },
-  previewImage: {
-    width: '100%',
-    height: '100%',
-  },
-  previewPlaceholder: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.lavenderTint,
-  },
-  previewMood: {
-    color: colors.primaryDark,
-    fontSize: 30,
-    fontWeight: '700',
-    includeFontPadding: false,
-  },
-  bubbleText: {
-    paddingHorizontal: 3,
-    paddingTop: 9,
-    gap: 7,
-  },
-  bubbleMeta: {
-    color: colors.textMuted,
-    fontSize: 10.5,
-    fontWeight: '700',
-    includeFontPadding: false,
-  },
-  bubbleTitle: {
-    color: colors.textPrimary,
-    ...handwritingFont('700'),
-    fontSize: 18,
-    lineHeight: 23,
-    includeFontPadding: false,
-  },
-  bubbleSummary: {
-    color: colors.textSecondary,
-    fontFamily: fontFamily.handwritten,
-    fontSize: 13,
-    lineHeight: 19,
-  },
-  tags: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
   },
   emptyBox: {
     borderRadius: 24,
