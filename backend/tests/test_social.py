@@ -344,6 +344,13 @@ async def test_only_one_person_can_claim_a_shared_card(people, monkeypatch):
 
     c, _, b, outsider, _, card = people
     monkeypatch.setattr(dream_service, "send_dream_claimed_push", AsyncMock())
+
+    async def slow_block_check(*_):
+        # Keeps the first claim open long enough for the second one to overlap it.
+        await asyncio.sleep(0.3)
+        return False
+
+    monkeypatch.setattr(dream_service, "is_blocked_between", slow_block_check)
     token = uuid4().hex
     async with AsyncSessionLocal() as db:
         dream = await db.get(Dream, card)
