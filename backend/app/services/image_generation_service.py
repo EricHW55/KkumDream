@@ -8,7 +8,8 @@ from replicate.prediction import Prediction
 from app.core.config import settings
 
 REPLICATE_IMAGE_COSTS = {
-    "black-forest-labs/flux-schnell": 0.003,
+    # At the "very low" thinking and 1K size requested below.
+    "prunaai/p-image-ideogram": 0.003,
 }
 DEFAULT_IMAGE_TEXTURE = "oil_pastel"
 # The worker makes one image at a time, so a stuck generation would hold up every other card.
@@ -54,14 +55,13 @@ async def generate_image_url(image_prompt: str, image_texture: str | None = None
     prediction = await _create_prediction(
         {
             "prompt": final_prompt,
-            "go_fast": True,
-            "num_outputs": 1,
+            "thinking": "very low",
+            "image_size": "1K",
             "aspect_ratio": "1:1",
-            "num_inference_steps": 4,
-            "megapixels": "1",
+            "prompt_upsampling": False,
             "output_format": "webp",
             "output_quality": 90,
-            "disable_safety_checker": False,
+            "enable_safety_filter": True,
         }
     )
     try:
@@ -87,7 +87,7 @@ async def _create_prediction(model_input: dict) -> Prediction:
     for tries_left in reversed(range(RATE_LIMIT_TRIES)):
         try:
             return await _replicate_client().models.predictions.async_create(
-                settings.replicate_flux_model, input=model_input
+                settings.replicate_image_model, input=model_input
             )
         except ReplicateError as exc:
             if exc.status != 429 or not tries_left:
@@ -105,15 +105,10 @@ def apply_image_texture_prompt(image_prompt: str, image_texture: str | None) -> 
     texture = (
         image_texture if image_texture in IMAGE_TEXTURE_GUIDES else DEFAULT_IMAGE_TEXTURE
     )
-    texture_guide = IMAGE_TEXTURE_GUIDES[texture]
+    # Models weigh the start of a prompt most, and some cut off the end of a long one.
     return (
-        f"{image_prompt}. Use {texture_guide}; keep the same hand-drawn "
-        "storybook drawing style, rounded picture-book shapes, muted cozy "
-        "palette, and imperfect ink linework. Change only the physical art "
-        "texture and material finish. Make the selected texture visible across "
-        "the whole image, including characters, clothing, objects, sky, ground, "
-        "and background. Not clean flat digital fills, not smooth vector-like "
-        "coloring"
+        f"Hand-drawn children's picture-book illustration in {IMAGE_TEXTURE_GUIDES[texture]}. "
+        f"{image_prompt}. The same hand-worked texture covers the people, objects, and background"
     )
 
 
