@@ -309,13 +309,21 @@ async def set_front_preview(
     image_bytes: bytes,
     content_hash: str | None,
 ) -> Dream:
-    # Reuse the standard access/block checks (giver, receiver, or room member);
-    # also attaches group_ids for the response.
+    # Reuse the standard access/block checks; also attaches group_ids for the
+    # response. Room members can view the card but must not replace its front.
     dream = await get_dream_for_user(session, user_id, dream_id)
+    if user_id not in (dream.giver_id, dream.receiver_id):
+        raise ForbiddenError("Only the giver or receiver can update this preview")
     if dream.status == "draft":
         raise BadRequestError("Cannot create a preview for a draft dream")
     if dream.hidden_at is not None:
         raise BadRequestError("Cannot create a preview for a hidden dream")
+
+    # An app still on an older format must not replace a newer preview, or the two
+    # versions would keep re-baking over each other.
+    stored_version = dream.front_preview_version
+    if dream.front_preview_url and stored_version is not None and version < stored_version:
+        return dream
 
     # Skip the R2 write only when an identical preview already exists — same
     # version AND same content hash. A version bump (format change) or a hash
@@ -328,7 +336,13 @@ async def set_front_preview(
     ):
         return dream
 
-    url = await store_front_preview(dream.id, version, image_bytes, content_hash)
+    url = await store_front_preview(
+        dream.id,
+        version,
+        image_bytes,
+        content_hash,
+        prune_old_versions=stored_version not in (None, version),
+    )
     dream.front_preview_url = url
     dream.front_preview_version = version
     dream.front_preview_hash = content_hash

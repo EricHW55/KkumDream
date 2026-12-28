@@ -32,10 +32,7 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { readCache, writeCache } from '../data/cache';
-import {
-  applyDreamPreviewToCaches,
-  type DreamFrontPreviewFields,
-} from '../data/dreamRepository';
+import { applyDreamPreviewToCaches } from '../data/dreamRepository';
 import type { RootStackParamList } from '../navigation/types';
 import { useSessionStore } from '../store/sessionStore';
 import { useSettingsStore } from '../store/settingsStore';
@@ -50,6 +47,7 @@ import {
   DreamArchivePreview,
   DreamFrontPreviewGenerator,
   needsFrontPreview,
+  withGeneratedPreview,
 } from './DreamFrontPreview';
 import { FavoriteButton } from './Favorites';
 import { PullRefresh } from './PullRefresh';
@@ -92,9 +90,9 @@ const monthNumbers = Array.from({ length: 12 }, (_, index) => index + 1);
 
 const weekdays = ['일', '월', '화', '수', '목', '금', '토'];
 const EMPTY_DREAMS: Dream[] = [];
-const INITIAL_ARCHIVE_RENDER_COUNT = 12;
-const ARCHIVE_RENDER_BATCH_SIZE = 6;
-const ARCHIVE_RENDER_BATCH_DELAY_MS = 90;
+// A fling reports the finger lifting before its momentum starts, so wait this
+// long before treating the list as idle.
+const SCROLL_SETTLE_MS = 100;
 const THUMBNAIL_PREFETCH_LIMIT = 8;
 // How many of the most-recent cards may be generated eagerly (before they are
 // scrolled into view) when eager generation is enabled, e.g. the giver's
@@ -171,18 +169,14 @@ export function DreamLibraryView({
   );
   const [multiDreamDateGroup, setMultiDreamDateGroup] =
     useState<DateGroup | null>(null);
-  const [visibleArchiveCount, setVisibleArchiveCount] = useState(
-    INITIAL_ARCHIVE_RENDER_COUNT,
-  );
   // The card currently being flattened into a preview (rendered off-screen). We
   // generate one at a time so capture/upload work never competes with scrolling.
   const [generatingDream, setGeneratingDream] = useState<Dream | null>(null);
-  // Previews produced this session, mirrored over the fetched dreams so the grid
-  // swaps from placeholder to flattened image immediately (also persisted to the
-  // local cache so it survives restarts).
-  const [previewOverrides, setPreviewOverrides] = useState<
-    Record<string, DreamFrontPreviewFields>
-  >({});
+  // Cards returned by this session's uploads, shown until a refetch brings the
+  // same preview (also persisted to the local cache so it survives restarts).
+  const [generatedDreams, setGeneratedDreams] = useState<Record<string, Dream>>(
+    {},
+  );
   const token = useSessionStore(state => state.token);
   const userId = useSessionStore(state => state.userId);
   const generatingIdRef = useRef<string | null>(null);
@@ -207,10 +201,6 @@ export function DreamLibraryView({
     [dismissPreview],
   );
   const calendarDreams = mode === 'calendar' ? dreams : EMPTY_DREAMS;
-  const archiveDreams = useMemo(
-    () => dreams.slice(0, Math.min(visibleArchiveCount, dreams.length)),
-    [dreams, visibleArchiveCount],
-  );
   const groupedDreams = useMemo(
     () => groupDreamsByDate(calendarDreams, calendarLabel),
     [calendarDreams, calendarLabel],
@@ -250,32 +240,18 @@ export function DreamLibraryView({
   );
   const dayPreviewSize = Math.max(40, Math.min(56, calendarCellSize - 4));
 
-  // Mirror previews generated this session over the fetched cards so an item
-  // swaps from placeholder to flattened image as soon as it is ready.
-  const decoratedArchiveDreams = useMemo(
+  const archiveDreams = useMemo(
     () =>
-      archiveDreams.map(dream => {
-        const override = previewOverrides[dream.id];
-        return override ? { ...dream, ...override } : dream;
-      }),
-    [archiveDreams, previewOverrides],
+      dreams.map(dream => withGeneratedPreview(dream, generatedDreams[dream.id])),
+    [dreams, generatedDreams],
   );
-
-  useEffect(() => {
-    archiveDreamMapRef.current = new Map(
-      decoratedArchiveDreams.map(dream => [dream.id, dream]),
-    );
-    eagerCandidateIdsRef.current = decoratedArchiveDreams
-      .slice(0, EAGER_PREVIEW_LIMIT)
-      .map(dream => dream.id);
-  }, [decoratedArchiveDreams]);
 
   // Single-flight preview generation: pick the first card that is missing a
   // current preview and hasn't been attempted, preferring on-screen cards and
   // (when eager generation is on) the most-recent cards. Never starts while the
   // list is actively scrolling.
   const tickGeneration = useCallback(() => {
-    if (!token || mode !== 'archive') {
+    if (!token || !isFocused || mode !== 'archive') {
       return;
     }
     if (generatingIdRef.current || isArchiveScrollingRef.current) {
@@ -301,22 +277,29 @@ export function DreamLibraryView({
       generatingIdRef.current = next.id;
       setGeneratingDream(next);
     }
-  }, [eagerPreviewGeneration, mode, token]);
+  }, [eagerPreviewGeneration, isFocused, mode, token]);
 
   useEffect(() => {
     tickGenerationRef.current = tickGeneration;
   }, [tickGeneration]);
 
+  // Viewability callbacks only fire when the visible ids change, so a refetch
+  // has to resume the queue itself. An in-flight generation keeps running.
+  useEffect(() => {
+    archiveDreamMapRef.current = new Map(
+      archiveDreams.map(dream => [dream.id, dream]),
+    );
+    eagerCandidateIdsRef.current = archiveDreams
+      .slice(0, EAGER_PREVIEW_LIMIT)
+      .map(dream => dream.id);
+    tickGenerationRef.current();
+  }, [archiveDreams]);
+
   const handlePreviewGenerated = useCallback(
     (updated: Dream) => {
       attemptedPreviewIdsRef.current.add(updated.id);
-      const fields: DreamFrontPreviewFields = {
-        frontPreviewUrl: updated.frontPreviewUrl ?? null,
-        frontPreviewVersion: updated.frontPreviewVersion ?? null,
-        frontPreviewHash: updated.frontPreviewHash ?? null,
-      };
-      setPreviewOverrides(current => ({ ...current, [updated.id]: fields }));
-      applyDreamPreviewToCaches(updated.id, fields, userId);
+      setGeneratedDreams(current => ({ ...current, [updated.id]: updated }));
+      applyDreamPreviewToCaches(updated, userId);
       generatingIdRef.current = null;
       setGeneratingDream(null);
       requestAnimationFrame(() => tickGenerationRef.current());
@@ -353,7 +336,7 @@ export function DreamLibraryView({
 
   const handleArchiveScrollEnd = useCallback(() => {
     isArchiveScrollingRef.current = false;
-    tickGenerationRef.current();
+    setTimeout(() => tickGenerationRef.current(), SCROLL_SETTLE_MS);
   }, []);
 
   // Single entry point so the card always starts off-screen below before
@@ -412,62 +395,6 @@ export function DreamLibraryView({
         .map(group => group.dateKey),
     );
   }, [groupedDreams, mode, visibleCalendarMonthKey]);
-
-  useEffect(() => {
-    if (dreams.length <= INITIAL_ARCHIVE_RENDER_COUNT) {
-      setVisibleArchiveCount(INITIAL_ARCHIVE_RENDER_COUNT);
-      return undefined;
-    }
-
-    let timeout: ReturnType<typeof setTimeout> | undefined;
-    let isCancelled = false;
-    const revealNextBatch = () => {
-      if (isCancelled) {
-        return;
-      }
-
-      setVisibleArchiveCount(currentCount => {
-        const nextCount = Math.min(
-          currentCount + ARCHIVE_RENDER_BATCH_SIZE,
-          dreams.length,
-        );
-        if (nextCount < dreams.length) {
-          timeout = setTimeout(
-            revealNextBatch,
-            ARCHIVE_RENDER_BATCH_DELAY_MS,
-          );
-        }
-        return nextCount;
-      });
-    };
-
-    timeout = setTimeout(revealNextBatch, ARCHIVE_RENDER_BATCH_DELAY_MS);
-
-    return () => {
-      isCancelled = true;
-      if (timeout) {
-        clearTimeout(timeout);
-      }
-    };
-  }, [dreams]);
-
-  useEffect(() => {
-    // A new dream list invalidates the in-flight generation and prunes overrides
-    // for cards that are no longer present.
-    const dreamIds = new Set(dreams.map(dream => dream.id));
-    viewableArchiveIdsRef.current = [];
-    generatingIdRef.current = null;
-    setGeneratingDream(null);
-    setPreviewOverrides(current => {
-      const next: Record<string, DreamFrontPreviewFields> = {};
-      Object.keys(current).forEach(id => {
-        if (dreamIds.has(id)) {
-          next[id] = current[id];
-        }
-      });
-      return next;
-    });
-  }, [dreams]);
 
   useEffect(() => {
     if (!isFocused) {
@@ -613,15 +540,16 @@ export function DreamLibraryView({
       ) : mode === 'archive' ? (
         <FlatList
           key={`archive-grid-${archiveColumns}`}
-          data={decoratedArchiveDreams}
-          getItemLayout={(_, index) => ({
+          data={archiveDreams}
+          // With numColumns, FlatList counts in rows here and below.
+          getItemLayout={(_, row) => ({
             length: archiveRowHeight,
-            offset: archiveRowHeight * Math.floor(index / archiveColumns),
-            index,
+            offset: archiveRowHeight * row,
+            index: row,
           })}
-          initialNumToRender={12}
+          initialNumToRender={4}
           keyExtractor={item => item.id}
-          maxToRenderPerBatch={8}
+          maxToRenderPerBatch={3}
           numColumns={archiveColumns}
           onViewableItemsChanged={onArchiveViewableItemsChanged}
           viewabilityConfig={archiveViewabilityConfig}
@@ -643,18 +571,10 @@ export function DreamLibraryView({
             dreams.length === 0 && styles.emptyArchiveGrid,
           ]}
           ListEmptyComponent={<EmptyDreamState message={emptyMessage} />}
-          ListFooterComponent={
-            dreams.length > decoratedArchiveDreams.length ? (
-              <Text style={styles.archiveLoadingMoreText}>
-                꿈카드를 더 불러오는 중이에요.
-              </Text>
-            ) : null
-          }
-          renderItem={({ item, index }) => (
+          renderItem={({ item }) => (
             <View>
             <DreamArchivePreview
               dream={item}
-              index={index}
               width={archiveCardWidth}
               onPress={handleSelectDream}
             />
@@ -1259,15 +1179,6 @@ const styles = StyleSheet.create({
   emptyArchiveGrid: {
     flexGrow: 1,
     justifyContent: 'center',
-  },
-  archiveLoadingMoreText: {
-    marginTop: 4,
-    marginBottom: 16,
-    textAlign: 'center',
-    color: colors.textMuted,
-    ...handwritingFont('700'),
-    fontSize: 13,
-    includeFontPadding: false,
   },
   emptyDreamBox: {
     borderRadius: 20,

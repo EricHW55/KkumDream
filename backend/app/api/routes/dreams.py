@@ -11,6 +11,7 @@ from fastapi import (
     UploadFile,
     status,
 )
+from PIL import UnidentifiedImageError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import current_user_id, db_session
@@ -122,7 +123,7 @@ async def upload_front_preview(
     dream_id: UUID,
     file: UploadFile = File(...),
     version: int = Form(...),
-    content_hash: str | None = Form(default=None),
+    content_hash: str | None = Form(default=None, pattern=r"^[0-9a-f]{1,64}$"),
     user_id: UUID = Depends(current_user_id),
     session: AsyncSession = Depends(db_session),
 ) -> DreamOut:
@@ -147,9 +148,15 @@ async def upload_front_preview(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
             detail="미리보기 이미지는 5MB 이하로 업로드해주세요.",
         )
-    dream = await set_front_preview(
-        session, user_id, dream_id, version, image_bytes, content_hash
-    )
+    try:
+        dream = await set_front_preview(
+            session, user_id, dream_id, version, image_bytes, content_hash
+        )
+    except UnidentifiedImageError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="이미지 파일만 업로드할 수 있어요.",
+        ) from exc
     return to_dream_out(dream, user_id)
 
 

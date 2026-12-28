@@ -6,6 +6,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import { Star } from 'lucide-react-native';
+import { memo } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet } from 'react-native';
 import { requestJson, requestVoid } from '../api/httpClient';
 import { useSessionStore } from '../store/sessionStore';
@@ -45,7 +46,7 @@ export function useFavoriteIds() {
   });
 }
 
-export function FavoriteButton({
+export const FavoriteButton = memo(function FavoriteButton({
   dream,
   overlay = false,
 }: {
@@ -61,7 +62,7 @@ export function FavoriteButton({
   )
     return null;
   return <FavoriteStar id={dream.id} overlay={overlay} userId={userId} />;
-}
+});
 
 function FavoriteStar({
   id,

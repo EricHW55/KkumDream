@@ -1,6 +1,5 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import {
-  type LayoutChangeEvent,
   Image,
   PixelRatio,
   Platform,
@@ -8,7 +7,7 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
-import { captureRef } from 'react-native-view-shot';
+import { captureRef, releaseCapture } from 'react-native-view-shot';
 
 import { uploadDreamFrontPreview } from '../api/dreams';
 import { normalizeDreamDesign } from '../theme/dreamDesigns';
@@ -17,9 +16,9 @@ import type { Dream } from '../types/dream';
 import { DreamCard } from './DreamCard';
 import { DREAM_CARD_ASPECT_RATIO } from './DreamCardFrame';
 
-// Bump this (and the backend FRONT_PREVIEW_VERSION) whenever the baked front
-// design changes — or when a generation bug produced bad previews — so old
-// previews are treated as outdated and regenerated under a new R2 key.
+// Bump this whenever the baked front design changes — or when a generation bug
+// produced bad previews — so old previews are treated as outdated and
+// regenerated under a new R2 key.
 // v2: fixed a blank-image-region bug in the off-screen capture.
 // v3: raised baked preview resolution/quality (600/82 -> 800/88) for sharper text.
 // v4: re-bake — early v3 uploads landed on the old backend (still 600/82) before
@@ -94,9 +93,20 @@ export function needsFrontPreview(dream: Dream): boolean {
   );
 }
 
-// Stable, order-independent hash of the front-relevant fields. Stored alongside
-// the preview so a future change in design data can be detected; cache validity
-// itself keys on the version, this is informational / for CDN cache busting.
+// Prefer a preview uploaded this session until the fetched card carries a valid
+// one itself, or its front has changed since. Returns one of its arguments, so
+// memoized list items keep their identity.
+export function withGeneratedPreview(dream: Dream, generated?: Dream): Dream {
+  return generated &&
+    !hasValidFrontPreview(dream) &&
+    generated.frontPreviewVersion === FRONT_PREVIEW_VERSION &&
+    generated.frontPreviewHash === computeFrontPreviewHash(dream)
+    ? generated
+    : dream;
+}
+
+// Hash of the front-relevant fields. Stored with the preview to detect when it
+// no longer matches the card, and used as its CDN cache key.
 export function computeFrontPreviewHash(dream: Dream): string {
   const design = normalizeDreamDesign(dream.design);
   const parts = [
@@ -125,10 +135,8 @@ export function computeFrontPreviewHash(dream: Dream): string {
 
 type ArchivePreviewProps = {
   dream: Dream;
-  index: number;
   width: number;
   onPress: (dream: Dream) => void;
-  onLayout?: (dreamId: string, index: number, event: LayoutChangeEvent) => void;
 };
 
 // Lightweight archive/list item. When the flattened preview exists it renders a
@@ -137,10 +145,8 @@ type ArchivePreviewProps = {
 // while its preview is being baked in the background.
 export const DreamArchivePreview = memo(function DreamArchivePreview({
   dream,
-  index,
   width,
   onPress,
-  onLayout,
 }: ArchivePreviewProps) {
   // The cell footprint is the card itself (like the old grid). The flattened
   // preview image also contains a shadow halo, so it is rendered larger than the
@@ -150,14 +156,10 @@ export const DreamArchivePreview = memo(function DreamArchivePreview({
   const previewWidth = Math.round(width / CARD_WIDTH_FRACTION);
   const previewHeight = Math.round(previewWidth / PREVIEW_ASPECT_RATIO);
   const handlePress = useCallback(() => onPress(dream), [onPress, dream]);
-  const handleLayout = useCallback(
-    (event: LayoutChangeEvent) => onLayout?.(dream.id, index, event),
-    [onLayout, dream.id, index],
-  );
   const hasPreview = hasValidFrontPreview(dream);
 
   return (
-    <View onLayout={handleLayout} style={[styles.cell, { width, height: cellHeight }]}>
+    <View style={[styles.cell, { width, height: cellHeight }]}>
       {hasPreview ? (
         <Pressable
           accessibilityRole="button"
@@ -215,6 +217,10 @@ export function DreamFrontPreviewGenerator({
   // delay. A blank image region happens when the snapshot runs before the
   // thumbnail has painted, so we wait for a real load signal first.
   const [isImageLoaded, setIsImageLoaded] = useState(false);
+  // Refetches and read receipts replace the dream object without changing the
+  // front; key the capture on the hash so they don't restart the upload.
+  const dreamId = dream.id;
+  const hash = computeFrontPreviewHash(dream);
 
   useEffect(() => {
     if (!dream.thumbnailUrl) {
@@ -247,6 +253,7 @@ export function DreamFrontPreviewGenerator({
       if (isCancelled) {
         return;
       }
+      let uri: string | undefined;
       try {
         // react-native-view-shot sizing differs by platform: on iOS width/height
         // are points (output = points x device scale), on Android they are the
@@ -257,7 +264,7 @@ export function DreamFrontPreviewGenerator({
         const captureWidth = Math.round(
           captureHeight * (GEN_HOST_WIDTH / GEN_HOST_HEIGHT),
         );
-        const uri = await captureRef(hostRef, {
+        uri = await captureRef(hostRef, {
           format: 'png',
           quality: 1,
           width: captureWidth,
@@ -268,12 +275,8 @@ export function DreamFrontPreviewGenerator({
           return;
         }
         const updated = await uploadDreamFrontPreview(
-          dream.id,
-          {
-            uri,
-            version: FRONT_PREVIEW_VERSION,
-            hash: computeFrontPreviewHash(dream),
-          },
+          dreamId,
+          { uri, version: FRONT_PREVIEW_VERSION, hash },
           token,
         );
         if (!isCancelled) {
@@ -281,7 +284,11 @@ export function DreamFrontPreviewGenerator({
         }
       } catch {
         if (!isCancelled) {
-          onError(dream.id);
+          onError(dreamId);
+        }
+      } finally {
+        if (uri) {
+          releaseCapture(uri);
         }
       }
     };
@@ -297,7 +304,7 @@ export function DreamFrontPreviewGenerator({
       cancelAnimationFrame(raf1);
       cancelAnimationFrame(raf2);
     };
-  }, [dream, isImageLoaded, onError, onGenerated, token]);
+  }, [dreamId, hash, isImageLoaded, onError, onGenerated, token]);
 
   return (
     <View pointerEvents="none" style={styles.generatorLayer}>
