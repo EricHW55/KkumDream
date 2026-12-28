@@ -9,12 +9,15 @@ from PIL import UnidentifiedImageError
 
 from app.api.deps import current_user_id, db_session
 from app.api.routes import dreams as dream_routes
+from app.core.errors import ForbiddenError
 from app.services import dream_service, storage_service
 
 
 def _dream(version: int | None, content_hash: str | None = "a1") -> SimpleNamespace:
     return SimpleNamespace(
         id=uuid4(),
+        giver_id=uuid4(),
+        receiver_id=uuid4(),
         status="given",
         hidden_at=None,
         front_preview_url="https://img.test/front.webp" if version else None,
@@ -44,7 +47,7 @@ async def test_front_preview_storage_rules(
     monkeypatch.setattr(dream_service, "store_front_preview", store)
 
     await dream_service.set_front_preview(
-        AsyncMock(), uuid4(), dream.id, uploaded, b"png", content_hash
+        AsyncMock(), dream.giver_id, dream.id, uploaded, b"png", content_hash
     )
 
     assert store.await_count == int(stores)
@@ -53,6 +56,28 @@ async def test_front_preview_storage_rules(
         assert dream.front_preview_version == uploaded
     else:
         assert dream.front_preview_version == stored
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("role", "allowed"), [("giver_id", True), ("receiver_id", True), (None, False)]
+)
+async def test_only_giver_and_receiver_can_upload(monkeypatch, role, allowed) -> None:
+    dream = _dream(None)
+    store = AsyncMock(return_value="https://img.test/new.webp")
+    monkeypatch.setattr(dream_service, "get_dream_for_user", AsyncMock(return_value=dream))
+    monkeypatch.setattr(dream_service, "_attach_group_ids", AsyncMock(return_value=dream))
+    monkeypatch.setattr(dream_service, "store_front_preview", store)
+    user_id = getattr(dream, role) if role else uuid4()
+
+    upload = dream_service.set_front_preview(AsyncMock(), user_id, dream.id, 5, b"png", "a1")
+    if allowed:
+        await upload
+    else:
+        with pytest.raises(ForbiddenError):
+            await upload
+
+    assert store.await_count == int(allowed)
 
 
 @pytest.mark.asyncio

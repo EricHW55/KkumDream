@@ -309,9 +309,11 @@ async def set_front_preview(
     image_bytes: bytes,
     content_hash: str | None,
 ) -> Dream:
-    # Reuse the standard access/block checks (giver, receiver, or room member);
-    # also attaches group_ids for the response.
+    # Reuse the standard access/block checks; also attaches group_ids for the
+    # response. Room members can view the card but must not replace its front.
     dream = await get_dream_for_user(session, user_id, dream_id)
+    if user_id not in (dream.giver_id, dream.receiver_id):
+        raise ForbiddenError("Only the giver or receiver can update this preview")
     if dream.status == "draft":
         raise BadRequestError("Cannot create a preview for a draft dream")
     if dream.hidden_at is not None:

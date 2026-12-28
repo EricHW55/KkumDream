@@ -241,12 +241,16 @@ export function DreamDetailScreen({ route, navigation }: Props) {
     if (!token || previewAttemptedRef.current || isGeneratingPreview) {
       return;
     }
+    // The server only accepts previews from the giver or receiver.
+    if (!isSender && !isReceiver) {
+      return;
+    }
     // Wait until the image is ready (thumbnail present); polling above keeps
     // `dream` fresh, so this fires once generation finishes.
     if (needsFrontPreview(dream)) {
       setIsGeneratingPreview(true);
     }
-  }, [dream, isGeneratingPreview, token]);
+  }, [dream, isGeneratingPreview, isReceiver, isSender, token]);
 
   useEffect(() => {
     if (!token || !isReceiver || dream.readAt) {
