@@ -1,5 +1,6 @@
 """The queue rules need real Postgres rows; see test_social.py for the opt-in."""
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
@@ -121,6 +122,33 @@ async def test_generation_failure_records_no_cost(queue):
     assert await image_worker.run_once()
     assert await state(did) == ("failed", 2, "failed", [None])
     image_worker.send_dream_ready_push.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("step", "costs"),
+    [("generate_image_url", [None]), ("store_generated_image", [0.003])],
+)
+async def test_shutdown_requeues_the_job_without_using_up_its_last_attempt(queue, step, costs):
+    add, state = queue
+    started = asyncio.Event()
+
+    async def hang(*_):
+        started.set()
+        await asyncio.Event().wait()
+
+    getattr(image_worker, step).side_effect = hang
+    did = await add(attempts=1)
+    # asyncio.run turns the SIGINT sent by Fly into a cancellation like this one.
+    run = asyncio.create_task(image_worker.run_once())
+    await asyncio.wait_for(started.wait(), 5)
+    run.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await run
+    assert await state(did) == ("pending", 1, "queued", costs)
+
+    getattr(image_worker, step).side_effect = None
+    assert await image_worker.run_once()
+    assert (await state(did))[:3] == ("succeeded", 2, "ready")
 
 
 @pytest.mark.parametrize(
