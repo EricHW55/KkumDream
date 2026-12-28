@@ -100,11 +100,17 @@ async def run_once() -> bool:
                     status="success",
                 )
             )
-        except Exception as exc:
+        except (Exception, asyncio.CancelledError) as exc:
+            # Fly stops a machine with SIGINT, which asyncio.run turns into a cancellation.
+            # That is not the job's fault, so hand it back without using up an attempt.
+            interrupted = isinstance(exc, asyncio.CancelledError)
+            if interrupted:
+                job.attempt_count -= 1
+            error_message = "Worker shut down before finishing" if interrupted else str(exc)
             can_retry = job.attempt_count < job.max_attempts
             dream.image_status = "queued" if can_retry else "failed"
             job.status = "pending" if can_retry else "failed"
-            job.error_message = str(exc)
+            job.error_message = error_message
             session.add(
                 AiGenerationLog(
                     user_id=job.user_id,
@@ -114,9 +120,11 @@ async def run_once() -> bool:
                     # Set when the image was paid for but could not be stored.
                     cost_estimate=cost_estimate,
                     status="failure",
-                    error_message=str(exc),
+                    error_message=error_message,
                 )
             )
+            if interrupted:
+                raise
         finally:
             job.updated_at = datetime.now(UTC)
             await session.commit()
