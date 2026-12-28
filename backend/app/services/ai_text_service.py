@@ -4,6 +4,7 @@ from typing import Any
 from anthropic import AsyncAnthropic
 
 from app.core.config import settings
+from app.core.errors import BadRequestError
 
 MOOD_DREAMY = "몽환"
 MOOD_FANTASY = "판타지"
@@ -95,7 +96,7 @@ STORY_LENGTH_GUIDES = {
             "scene, action, and concrete sensory detail."
         ),
         "max_chars": 340,
-        "max_tokens": 950,
+        "max_tokens": 1300,
     },
     LENGTH_STANDARD: {
         "label": "balanced",
@@ -104,7 +105,7 @@ STORY_LENGTH_GUIDES = {
             "without making it a long fantasy plot."
         ),
         "max_chars": 660,
-        "max_tokens": 1250,
+        "max_tokens": 1700,
     },
     LENGTH_LONG: {
         "label": "rich",
@@ -113,13 +114,14 @@ STORY_LENGTH_GUIDES = {
             "more sensory detail while keeping the user's original sequence visible."
         ),
         "max_chars": 940,
-        "max_tokens": 1650,
+        "max_tokens": 2200,
     },
 }
 ANTHROPIC_TOKEN_PRICES = {
+    # Prompts over 100K tokens cost more; a dream memo is at most 500 characters.
+    "claude-haiku-5-5": (0.1, 0.5),
     "claude-haiku-4-5": (1.0, 5.0),
     "claude-sonnet-4-6": (3.0, 15.0),
-    "claude-sonnet-4-5": (3.0, 15.0),
 }
 
 CREATE_DREAM_CARD_TOOL = {
@@ -317,7 +319,6 @@ async def _generate_with_anthropic(
         message = await client.messages.create(
             model=settings.anthropic_text_model,
             max_tokens=STORY_LENGTH_GUIDES[selected_story_length]["max_tokens"],
-            temperature=0.55,
             system=SYSTEM_PROMPT,
             tools=[CREATE_DREAM_CARD_TOOL],
             tool_choice={"type": "tool", "name": CREATE_DREAM_CARD_TOOL["name"]},
@@ -332,6 +333,11 @@ async def _generate_with_anthropic(
                     ),
                 }
             ],
+        )
+    if message.stop_reason == "refusal":
+        # Safety classifiers can decline a dream; this is an HTTP 200 without a tool call.
+        raise BadRequestError(
+            "이 내용으로는 카드를 만들 수 없어요. 표현을 바꿔 다시 시도해 주세요."
         )
     tool_input = _extract_tool_input(message.content)
     input_tokens = getattr(message.usage, "input_tokens", 0)
@@ -365,6 +371,7 @@ Story length — {length_guide["label"]}: {length_guide["instruction"]}
 Write the dream card:
 - Apply the writing tone to shortMessage and story.
 - shortMessage: a sender-facing line that feels like a small gift, specific to this dream.
+  Refer only to events that are in the memo.
 - story: rewrite only the user's dream scenes as a first-person narrative. Keep
   the user's events, objects, setting, and sequence visible.
 - End story on a concrete scene, action, object, or sensation from the dream.
@@ -379,6 +386,10 @@ Write the dream card:
   "the narrator's trouser cuff near the ankle" over "someone's pants", and
   "a former male classmate grips the front of the narrator's jacket collar"
   over "a boy reaches toward a girl".
+- Never guess a gender, for the narrator or anyone else. If the memo does not
+  state it, use neutral words in every field ("the narrator", "a friend",
+  "their") and no gendered nouns, pronouns, clothing, or hairstyles. Do not
+  mention that the gender is unknown.
 
 Avoid: dream interpretation, fortune-telling, therapy or moral lessons; new
 characters, added violence, gore, nudity, sexual content, and real brand names.
