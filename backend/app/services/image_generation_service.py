@@ -1,4 +1,5 @@
 import asyncio
+from functools import lru_cache
 
 import replicate
 
@@ -8,6 +9,8 @@ REPLICATE_IMAGE_COSTS = {
     "black-forest-labs/flux-schnell": 0.003,
 }
 DEFAULT_IMAGE_TEXTURE = "oil_pastel"
+# The worker makes one image at a time, so a stuck generation would hold up every other card.
+IMAGE_TIMEOUT_SECONDS = 120
 IMAGE_TEXTURE_GUIDES = {
     "watercolor": (
         "transparent watercolor material with translucent layered washes, "
@@ -43,9 +46,7 @@ async def generate_image_url(image_prompt: str, image_texture: str | None = None
         return "mock://dream-image"
 
     final_prompt = apply_image_texture_prompt(image_prompt, image_texture)
-    client = replicate.Client(api_token=settings.replicate_api_token)
-    output = await asyncio.to_thread(
-        client.run,
+    prediction = await _replicate_client().models.predictions.async_create(
         settings.replicate_flux_model,
         input={
             "prompt": final_prompt,
@@ -59,9 +60,28 @@ async def generate_image_url(image_prompt: str, image_texture: str | None = None
             "disable_safety_checker": False,
         },
     )
+    try:
+        async with asyncio.timeout(IMAGE_TIMEOUT_SECONDS):
+            await prediction.async_wait()
+    except TimeoutError as exc:
+        # Otherwise it keeps running, and can be billed, while the retry makes another one.
+        await prediction.async_cancel()
+        raise TimeoutError(
+            f"Image generation timed out after {IMAGE_TIMEOUT_SECONDS} seconds"
+        ) from exc
+    if prediction.status != "succeeded":
+        raise RuntimeError(prediction.error or f"Image generation {prediction.status}")
+
+    output = prediction.output
     if isinstance(output, list):
         return str(output[0])
     return str(output)
+
+
+# A new async client per image would leave its connection open for good.
+@lru_cache(maxsize=1)
+def _replicate_client() -> replicate.Client:
+    return replicate.Client(api_token=settings.replicate_api_token)
 
 
 def apply_image_texture_prompt(image_prompt: str, image_texture: str | None) -> str:
