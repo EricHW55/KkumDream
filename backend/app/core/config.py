@@ -1,7 +1,10 @@
+import logging
 from functools import lru_cache
 
 from pydantic import Field, computed_field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+logger = logging.getLogger(__name__)
 
 
 class Settings(BaseSettings):
@@ -30,7 +33,6 @@ class Settings(BaseSettings):
     ai_mock_mode: bool = True
     anthropic_api_key: str | None = None
     anthropic_text_model: str = "claude-haiku-4-5"
-    openai_api_key: str | None = None
     replicate_api_token: str | None = None
     replicate_flux_model: str = "black-forest-labs/flux-schnell"
 
@@ -124,6 +126,10 @@ class Settings(BaseSettings):
         if missing:
             joined = ", ".join(missing)
             raise RuntimeError(f"Production settings are incomplete: {joined}")
+        if not self.google_web_client_id:
+            logger.error(
+                "GOOGLE_WEB_CLIENT_ID is not set: Google sign-in accepts tokens issued to any app"
+            )
 
 
 @lru_cache

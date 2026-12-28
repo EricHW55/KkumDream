@@ -1,34 +1,21 @@
-import { mockMembers } from '../mocks/groups';
-import { isCurrentUserId } from './currentUser';
+import type { GroupMember } from '../types/group';
 
 const fallbackColors = ['#6F61AD', '#9B8AC7', '#9BDDEB', '#8ED7E8', '#76CDBA'];
 
-function colorForId(id: string) {
+export function colorForId(id: string) {
   const total = Array.from(id).reduce((sum, char) => sum + char.charCodeAt(0), 0);
   return fallbackColors[total % fallbackColors.length];
 }
 
-export function getDisplayMember(memberId: string, sessionUserId?: string | null) {
-  const seedMember = mockMembers.find(member => member.id === memberId);
-  if (seedMember) {
-    return seedMember;
-  }
-
-  if (isCurrentUserId(memberId, sessionUserId)) {
-    return {
-      id: memberId,
-      name: '나',
-      avatarColor: fallbackColors[0],
-    };
-  }
-
+// Stands in for people the cached room list does not know.
+export function getDisplayMember(
+  memberId: string,
+  sessionUserId?: string | null,
+): GroupMember {
+  const isMe = memberId === sessionUserId;
   return {
     id: memberId,
-    name: '꿈친구',
-    avatarColor: colorForId(memberId),
+    name: isMe ? '나' : '꿈친구',
+    avatarColor: isMe ? fallbackColors[0] : colorForId(memberId),
   };
-}
-
-export function getSeedFriends() {
-  return mockMembers.filter(member => !isCurrentUserId(member.id));
 }

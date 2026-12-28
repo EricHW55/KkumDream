@@ -22,10 +22,6 @@ export function loginWithGoogleIdToken(idToken: string) {
   });
 }
 
-export function fetchMe(token: string) {
-  return requestJson<AuthUser>('/auth/me', { token });
-}
-
 export function deleteAccount(token: string) {
   return requestVoid('/auth/me', { method: 'DELETE', token });
 }

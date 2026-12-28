@@ -24,10 +24,8 @@ async def get_current_user_id(
         return app_user_id
 
     if not settings.supabase_jwt_secret:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="No supported JWT verifier is configured",
-        )
+        # Expired or malformed app token: 401 tells the client to sign in again.
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
 
     try:
         payload = jwt.decode(

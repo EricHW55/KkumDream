@@ -33,16 +33,15 @@ export function JoinRoomScreen({ navigation, route }: Props) {
   const [isJoining, setIsJoining] = useState(false);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [joinedRoomName, setJoinedRoomName] = useState<string | null>(null);
-  const [hasAttemptedJoin, setHasAttemptedJoin] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    if (!inviteCode || !token || joinedRoomName || hasAttemptedJoin) {
+    if (!inviteCode || !token) {
       return;
     }
 
     let cancelled = false;
     const run = async () => {
-      setHasAttemptedJoin(true);
       setIsJoining(true);
       setErrorText(null);
       setStatusText('꿈방에 참가하는 중이에요.');
@@ -87,15 +86,8 @@ export function JoinRoomScreen({ navigation, route }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [
-    hasAttemptedJoin,
-    inviteCode,
-    joinedRoomName,
-    navigation,
-    queryClient,
-    token,
-    userId,
-  ]);
+    // Only list what should start a new request: state set in here would cancel it.
+  }, [attempt, inviteCode, navigation, queryClient, token, userId]);
 
   const login = async () => {
     setErrorText(null);
@@ -175,7 +167,7 @@ export function JoinRoomScreen({ navigation, route }: Props) {
           <Pressable
             accessibilityRole="button"
             disabled={isJoining}
-            onPress={() => setHasAttemptedJoin(false)}
+            onPress={() => setAttempt(count => count + 1)}
             style={({ pressed }) => [
               styles.primaryButton,
               isJoining && styles.disabledButton,

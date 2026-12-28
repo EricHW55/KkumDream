@@ -33,16 +33,15 @@ export function ClaimDreamScreen({ navigation, route }: Props) {
   const [isClaiming, setIsClaiming] = useState(false);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [claimedDreamId, setClaimedDreamId] = useState<string | null>(null);
-  const [hasAttemptedClaim, setHasAttemptedClaim] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    if (!claimToken || !token || claimedDreamId || hasAttemptedClaim) {
+    if (!claimToken || !token) {
       return;
     }
 
     let cancelled = false;
     const run = async () => {
-      setHasAttemptedClaim(true);
       setIsClaiming(true);
       setErrorText(null);
       setStatusText('꿈카드를 받은 카드함에 담는 중이에요.');
@@ -74,15 +73,8 @@ export function ClaimDreamScreen({ navigation, route }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [
-    claimToken,
-    claimedDreamId,
-    hasAttemptedClaim,
-    navigation,
-    queryClient,
-    token,
-    userId,
-  ]);
+    // Only list what should start a new request: state set in here would cancel it.
+  }, [attempt, claimToken, navigation, queryClient, token, userId]);
 
   const login = async () => {
     setErrorText(null);
@@ -162,7 +154,7 @@ export function ClaimDreamScreen({ navigation, route }: Props) {
           <Pressable
             accessibilityRole="button"
             disabled={isClaiming}
-            onPress={() => setHasAttemptedClaim(false)}
+            onPress={() => setAttempt(count => count + 1)}
             style={({ pressed }) => [
               styles.primaryButton,
               isClaiming && styles.disabledButton,

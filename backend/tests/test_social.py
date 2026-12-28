@@ -326,3 +326,38 @@ async def test_owner_leaving_while_others_chat_does_not_deadlock(people):
         assert results[0].is_success
         assert results[1].status_code in (200, 403)
         assert results[2].is_success
+
+
+async def test_account_with_a_draft_can_be_deleted(people, monkeypatch):
+    c, a, *_ = people
+    monkeypatch.setattr(settings, "ai_mock_mode", True)
+    draft = await c.post("dreams/draft", json={"rawInput": "바다 위를 걸었다"}, headers=auth(a))
+    assert draft.is_success
+    assert (await c.delete("auth/me", headers=auth(a))).status_code == 204
+
+
+async def test_only_one_person_can_claim_a_shared_card(people, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from app.models.dream import DreamClaimToken
+    from app.services import dream_service
+
+    c, _, b, outsider, _, card = people
+    monkeypatch.setattr(dream_service, "send_dream_claimed_push", AsyncMock())
+
+    async def slow_block_check(*_):
+        # Keeps the first claim open long enough for the second one to overlap it.
+        await asyncio.sleep(0.3)
+        return False
+
+    monkeypatch.setattr(dream_service, "is_blocked_between", slow_block_check)
+    token = uuid4().hex
+    async with AsyncSessionLocal() as db:
+        dream = await db.get(Dream, card)
+        dream.receiver_id, dream.receiver_label = None, "친구"
+        db.add(DreamClaimToken(dream_id=card, token=token))
+        await db.commit()
+    results = await asyncio.gather(
+        *(c.post("dreams/claim", json={"token": token}, headers=auth(u)) for u in (b, outsider))
+    )
+    assert sorted(r.status_code for r in results) == [200, 409]

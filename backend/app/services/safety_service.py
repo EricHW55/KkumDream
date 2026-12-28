@@ -214,11 +214,11 @@ async def list_reports_for_admin(
     session: AsyncSession,
     status_filter: str | None,
     limit: int,
-) -> list[tuple[ContentReport, str | None, str | None]]:
+) -> list[tuple[ContentReport, str, User | None]]:
     reporter = aliased(User)
     reported = aliased(User)
     stmt = (
-        select(ContentReport, reporter.nickname, reported.nickname)
+        select(ContentReport, reporter.nickname, reported)
         .join(reporter, reporter.id == ContentReport.reporter_id)
         .outerjoin(reported, reported.id == ContentReport.reported_user_id)
         .order_by(ContentReport.created_at.desc())
@@ -226,8 +226,8 @@ async def list_reports_for_admin(
     )
     if status_filter:
         stmt = stmt.where(ContentReport.status == status_filter)
-    rows = (await session.execute(stmt)).all()
-    return [(report, reporter_nick, reported_nick) for report, reporter_nick, reported_nick in rows]
+    rows = await session.execute(stmt)
+    return [(report, reporter_nick, reported_user) for report, reporter_nick, reported_user in rows]
 
 
 async def report_summary(

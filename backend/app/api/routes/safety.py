@@ -1,3 +1,4 @@
+from secrets import compare_digest
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
@@ -7,7 +8,6 @@ from app.api.deps import current_user_id, db_session
 from app.core.config import settings
 from app.models.chat import ChatMessage
 from app.models.dream import Dream, DreamComment
-from app.models.user import User
 from app.schemas.safety import (
     AdminModerationActionCreate,
     AdminModerationActionOut,
@@ -34,9 +34,9 @@ router = APIRouter()
 
 
 def require_admin(x_admin_token: str | None = Header(default=None)) -> None:
-    """Guard the read-only moderation endpoints with a shared admin token."""
+    """Guard the moderation endpoints with a shared admin token."""
     expected = settings.admin_api_token
-    if not expected or x_admin_token != expected:
+    if not expected or not compare_digest((x_admin_token or "").encode(), expected.encode()):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin access required")
 
 
@@ -101,16 +101,11 @@ async def admin_reports(
 ) -> list[AdminReportOut]:
     rows = await list_reports_for_admin(session, status_filter, min(max(limit, 1), 500))
     result: list[AdminReportOut] = []
-    for report, reporter_nick, reported_nick in rows:
+    for report, reporter_nick, reported_user in rows:
         target_title, target_content, target_hidden = await _report_target_preview(
             session,
             report.target_type,
             report.target_id,
-        )
-        reported_user = (
-            await session.get(User, report.reported_user_id)
-            if report.reported_user_id is not None
-            else None
         )
         result.append(
             AdminReportOut(
@@ -123,12 +118,10 @@ async def admin_reports(
                 reporter_id=report.reporter_id,
                 reporter_nickname=reporter_nick,
                 reported_user_id=report.reported_user_id,
-                reported_user_nickname=reported_nick,
-                reported_user_deleted_at=(
-                    reported_user.deleted_at if reported_user is not None else None
-                ),
+                reported_user_nickname=reported_user.nickname if reported_user else None,
+                reported_user_deleted_at=reported_user.deleted_at if reported_user else None,
                 reported_user_suspended_until=(
-                    reported_user.suspended_until if reported_user is not None else None
+                    reported_user.suspended_until if reported_user else None
                 ),
                 reason=report.reason,
                 detail=report.detail,

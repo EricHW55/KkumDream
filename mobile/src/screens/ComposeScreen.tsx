@@ -11,7 +11,6 @@ import {
   AppState,
   Image,
   type ImageSourcePropType,
-  InteractionManager,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -75,10 +74,12 @@ import {
   type ComposeRecipientMode,
   type ComposeToneValue,
 } from '../data/composeDraftCache';
-import { getCachedRooms, loadRooms } from '../data/dreamRepository';
-import { LOCAL_MOCK_USER_ID } from '../data/currentUser';
-import { getDisplayMember, getSeedFriends } from '../data/members';
-import { buildMockDraft } from '../mocks/dreams';
+import {
+  getCachedOutbox,
+  getCachedRooms,
+  loadRooms,
+} from '../data/dreamRepository';
+import { getDisplayMember } from '../data/members';
 import type { RootStackParamList } from '../navigation/types';
 import { useDesignLock, usePassInfo } from '../hooks/usePass';
 import { usePassModalStore } from '../store/passModalStore';
@@ -204,7 +205,7 @@ export function ComposeScreen({ navigation }: Props) {
   const queryClient = useQueryClient();
   const token = useSessionStore(state => state.token);
   const sessionUserId = useSessionStore(state => state.userId);
-  const currentUserId = sessionUserId ?? LOCAL_MOCK_USER_ID;
+  const currentUserId = sessionUserId ?? '';
   const initialComposeSnapshot = useMemo(
     () => readComposeDraftSnapshot(sessionUserId),
     [sessionUserId],
@@ -318,10 +319,7 @@ export function ComposeScreen({ navigation }: Props) {
   });
 
   const hydrateComposeSnapshot = useCallback(
-    (
-      snapshot: ComposeDraftSnapshot,
-      options?: { markDesignSynced?: boolean },
-    ) => {
+    (snapshot: ComposeDraftSnapshot) => {
       const nextDesign = normalizeDreamDesign(
         snapshot.draft?.design ?? snapshot.selectedDesign,
       );
@@ -347,7 +345,7 @@ export function ComposeScreen({ navigation }: Props) {
       setEditTitle(nextDraft?.title ?? '');
       setEditShortMessage(nextDraft?.shortMessage ?? '');
       setEditStory(nextDraft?.story ?? '');
-      if (nextDraft && options?.markDesignSynced) {
+      if (nextDraft) {
         lastSyncedDraftDesignRef.current = getDraftDesignSyncKey(
           nextDraft.id,
           nextDesign,
@@ -376,13 +374,8 @@ export function ComposeScreen({ navigation }: Props) {
 
   useEffect(() => {
     let isCancelled = false;
-    const cachedSnapshot = readComposeDraftSnapshot(sessionUserId);
 
-    if (cachedSnapshot) {
-      hydrateComposeSnapshot(cachedSnapshot);
-    }
-
-    if (!token || cachedSnapshot?.draft?.status === 'draft') {
+    if (!token || initialComposeSnapshot?.draft?.status === 'draft') {
       setHasHydratedComposeDraft(true);
       return () => {
         isCancelled = true;
@@ -409,7 +402,6 @@ export function ComposeScreen({ navigation }: Props) {
             selectedGroupIds: [],
             privatePostscript: '',
           },
-          { markDesignSynced: true },
         );
       })
       .catch(() => undefined)
@@ -422,16 +414,15 @@ export function ComposeScreen({ navigation }: Props) {
     return () => {
       isCancelled = true;
     };
-  }, [hydrateComposeSnapshot, sessionUserId, token]);
+  }, [hydrateComposeSnapshot, initialComposeSnapshot, token]);
 
   useEffect(() => {
-    const task = InteractionManager.runAfterInteractions(() => {
-      setShouldPreloadLetterPaperBackgrounds(true);
-    });
-
-    return () => {
-      task.cancel();
-    };
+    // Decode the large backgrounds only once the screen transition is over.
+    const timer = setTimeout(
+      () => setShouldPreloadLetterPaperBackgrounds(true),
+      400,
+    );
+    return () => clearTimeout(timer);
   }, []);
 
   const flushComposeDraftCache = useCallback(() => {
@@ -586,11 +577,7 @@ export function ComposeScreen({ navigation }: Props) {
       });
     });
 
-    const availableFriends = Array.from(membersById.values());
-    if (availableFriends.length > 0 || sessionUserId) {
-      return availableFriends;
-    }
-    return getSeedFriends();
+    return Array.from(membersById.values());
   }, [currentUserId, rooms, sessionUserId]);
   const filteredFriends = useMemo(() => {
     const keyword = friendSearch.trim().toLowerCase();
@@ -890,15 +877,12 @@ export function ComposeScreen({ navigation }: Props) {
         token,
       );
     } catch (error) {
-      if (token) {
-        setActionError(
-          error instanceof Error
-            ? error.message
-            : '카드 미리보기를 만들지 못했어요.',
-        );
-        return;
-      }
-      nextDraft = buildMockDraft(input, mood, requestDesign, storyLength);
+      setActionError(
+        error instanceof Error
+          ? error.message
+          : '카드 미리보기를 만들지 못했어요.',
+      );
+      return;
     } finally {
       setIsGenerating(false);
     }
@@ -951,21 +935,6 @@ export function ComposeScreen({ navigation }: Props) {
     const summary = shortMessage;
     const requestDesign = normalizeDreamDesign(selectedDesign);
     setSelectedDesign(requestDesign);
-    const nextDraft = {
-      ...draft,
-      title,
-      shortMessage,
-      story,
-      summary,
-      design: requestDesign,
-    };
-
-    if (!token) {
-      setDraft(nextDraft);
-      setIsEditOpen(false);
-      return;
-    }
-
     setActionError(null);
     setIsSavingEdit(true);
     try {
@@ -1075,7 +1044,9 @@ export function ComposeScreen({ navigation }: Props) {
         ['dreams', 'outbox', sessionUserId, token],
         currentDreams => [
           result,
-          ...(currentDreams ?? []).filter(item => item.id !== result.id),
+          ...(currentDreams ?? getCachedOutbox(sessionUserId)).filter(
+            item => item.id !== result.id,
+          ),
         ],
       );
       queryClient.invalidateQueries({ queryKey: ['rooms', sessionUserId] });
@@ -1278,188 +1249,6 @@ export function ComposeScreen({ navigation }: Props) {
             })}
           </View>
           <Text style={styles.toneHint}>{selectedLength.description}</Text>
-
-          {draft ? (
-            <View style={styles.designPanel}>
-              <View style={styles.designHeader}>
-                <Palette color={colors.primary} size={19} strokeWidth={2.4} />
-                <View style={styles.flex}>
-                  <Text style={styles.designTitle}>카드 디자인</Text>
-                  <Text style={styles.designSummary}>
-                    {selectedFrameOption.label} · {selectedColorOption.label} ·{' '}
-                    {selectedFontOption.label} · {selectedTextureLabel} ·{' '}
-                    {selectedLetterPaperLabel}
-                  </Text>
-                </View>
-              </View>
-
-              <Text style={styles.designLabel}>카드틀</Text>
-              <View style={styles.frameGrid}>
-                {CARD_FRAME_OPTIONS.map(option => {
-                  const isSelected = option.value === selectedDesign.cardFrame;
-                  return (
-                    <Pressable
-                      key={option.value}
-                      accessibilityRole="button"
-                      accessibilityLabel={`${option.label} 카드틀`}
-                      onPress={() => updateCardFrame(option.value)}
-                      style={({ pressed }) => [
-                        styles.frameOption,
-                        isSelected && styles.frameOptionActive,
-                        pressed && interactionStyles.pressedSoft,
-                      ]}
-                    >
-                      <View style={styles.framePreview}>
-                        <DreamCardFrame
-                          compact
-                          backgroundColor="#FFF8EC"
-                          borderColor={isSelected ? colors.primary : '#8D775B'}
-                          contentStyle={styles.framePreviewCardContent}
-                          frame={option.value}
-                          height={104}
-                          shadowColor="rgba(66, 50, 30, 0.35)"
-                          style={styles.framePreviewCard}
-                          textureColor="#725F45"
-                        >
-                          <View style={styles.framePreviewImage} />
-                          <View style={styles.framePreviewLine} />
-                          <View
-                            style={[
-                              styles.framePreviewLine,
-                              styles.framePreviewLineShort,
-                            ]}
-                          />
-                        </DreamCardFrame>
-                        {isFrameLocked(option.value) ? (
-                          <View style={styles.designLockChip}>
-                            <Lock
-                              color={colors.primary}
-                              size={11}
-                              strokeWidth={2.5}
-                            />
-                          </View>
-                        ) : null}
-                      </View>
-                      <Text
-                        style={[
-                          styles.frameOptionText,
-                          isSelected && styles.frameOptionTextActive,
-                        ]}
-                      >
-                        {option.label}
-                      </Text>
-                      <Text style={styles.frameOptionDescription}>
-                        {option.description}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-
-              <Text style={styles.designLabel}>카드 색감</Text>
-              <FadingHorizontalScroll
-                style={styles.horizontalPicker}
-                contentContainerStyle={styles.colorScroller}
-                fadeColor={colors.cardBase}
-              >
-                {CARD_COLOR_OPTIONS.map(option => {
-                  const isSelected = option.value === selectedDesign.cardColor;
-                  return (
-                    <Pressable
-                      key={option.value}
-                      accessibilityRole="button"
-                      accessibilityLabel={`${option.label} 카드 색감`}
-                      onPress={() => updateCardColor(option.value)}
-                      style={({ pressed }) => [
-                        styles.colorOption,
-                        isSelected && styles.colorOptionActive,
-                        pressed && interactionStyles.pressed,
-                      ]}
-                    >
-                      <View
-                        style={[
-                          styles.colorSwatch,
-                          { backgroundColor: option.swatch },
-                          option.value === 'midnight' && styles.darkSwatch,
-                        ]}
-                      >
-                        {isSelected ? (
-                          <Check
-                            color={
-                              option.value === 'midnight'
-                                ? '#FFFFFF'
-                                : colors.primaryDark
-                            }
-                            size={15}
-                            strokeWidth={3}
-                          />
-                        ) : isColorLocked(option.value) ? (
-                          <Lock
-                            color={
-                              option.value === 'midnight'
-                                ? '#FFFFFF'
-                                : colors.textMuted
-                            }
-                            size={12}
-                            strokeWidth={2.5}
-                          />
-                        ) : null}
-                      </View>
-                      <Text
-                        style={[
-                          styles.colorOptionText,
-                          isSelected && styles.colorOptionTextActive,
-                        ]}
-                      >
-                        {option.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </FadingHorizontalScroll>
-
-              <Text style={styles.designLabel}>뒷면 글씨체</Text>
-              <View style={styles.fontGrid}>
-                {FONT_STYLE_OPTIONS.map(option => {
-                  const isSelected = option.value === selectedDesign.fontStyle;
-                  return (
-                    <Pressable
-                      key={option.value}
-                      accessibilityRole="button"
-                      onPress={() => updateFontStyle(option.value)}
-                      style={({ pressed }) => [
-                        styles.fontOption,
-                        isSelected && styles.fontOptionActive,
-                        pressed && interactionStyles.pressedSoft,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.fontOptionTitle,
-                          getDreamFontStyle(option.value),
-                          isSelected && styles.fontOptionTitleActive,
-                        ]}
-                      >
-                        {option.label}
-                      </Text>
-                      <Text style={styles.fontOptionDescription}>
-                        {option.description}
-                      </Text>
-                      {isFontLocked(option.value) ? (
-                        <View style={styles.designLockChip}>
-                          <Lock
-                            color={colors.primary}
-                            size={11}
-                            strokeWidth={2.5}
-                          />
-                        </View>
-                      ) : null}
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
-          ) : null}
 
           <PrimaryButton disabled={!canGenerate} onPress={createPreview}>
             {isGenerating ? '꿈카드 빚는 중...' : '카드 미리보기 만들기'}
@@ -2785,21 +2574,22 @@ function FadingHorizontalScroll({
 }: FadingHorizontalScrollProps) {
   const reactId = useId();
   const gradientId = `horizontalFade-${reactId.replace(/[^a-zA-Z0-9]/g, '')}`;
-  const [viewportWidth, setViewportWidth] = useState(0);
-  const [contentWidth, setContentWidth] = useState(0);
-  const [scrollX, setScrollX] = useState(0);
-  const showStartFade = scrollX > 2;
-  const showEndFade = contentWidth - viewportWidth - scrollX > 2;
+  const metrics = useRef({ viewport: 0, content: 0, x: 0 });
+  const [showStartFade, setShowStartFade] = useState(false);
+  const [showEndFade, setShowEndFade] = useState(false);
 
-  const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    setScrollX(event.nativeEvent.contentOffset.x);
+  // Scrolling re-renders only when a fade appears or disappears.
+  const updateFades = (change: Partial<typeof metrics.current>) => {
+    const { viewport, content, x } = Object.assign(metrics.current, change);
+    setShowStartFade(x > 2);
+    setShowEndFade(content - viewport - x > 2);
   };
 
   return (
     <View
       style={[styles.horizontalFadeWrap, style]}
       onLayout={event => {
-        setViewportWidth(event.nativeEvent.layout.width);
+        updateFades({ viewport: event.nativeEvent.layout.width });
       }}
     >
       <ScrollView
@@ -2807,9 +2597,9 @@ function FadingHorizontalScroll({
         showsHorizontalScrollIndicator={false}
         scrollEventThrottle={16}
         onContentSizeChange={(width: number) => {
-          setContentWidth(width);
+          updateFades({ content: width });
         }}
-        onScroll={handleScroll}
+        onScroll={event => updateFades({ x: event.nativeEvent.contentOffset.x })}
         style={styles.horizontalFadeScroll}
         contentContainerStyle={contentContainerStyle}
       >
@@ -3867,9 +3657,6 @@ const styles = StyleSheet.create({
   friendPickerListContent: {
     gap: 10,
     paddingBottom: 8,
-  },
-  friendList: {
-    gap: 10,
   },
   friendItem: {
     minHeight: 58,

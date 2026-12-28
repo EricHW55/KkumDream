@@ -5,13 +5,13 @@ from anthropic import AsyncAnthropic
 
 from app.core.config import settings
 
-MOOD_DREAMY = "\ubabd\ud658"
-MOOD_FANTASY = "\ud310\ud0c0\uc9c0"
-MOOD_SCARY = "\uacf5\ud3ec"
-MOOD_FUNNY = "\ucf54\ubbf9"
-MOOD_WARM = "\ub530\ub73b\ud568"
-MOOD_NOSTALGIC = "\ucd94\uc5b5"
-MOOD_STRANGE = "\uae30\uad34\ud568"
+MOOD_DREAMY = "몽환"
+MOOD_FANTASY = "판타지"
+MOOD_SCARY = "공포"
+MOOD_FUNNY = "코믹"
+MOOD_WARM = "따뜻함"
+MOOD_NOSTALGIC = "추억"
+MOOD_STRANGE = "기괴함"
 VALID_MOODS = (
     MOOD_DREAMY,
     MOOD_FANTASY,
@@ -282,13 +282,13 @@ def _mock_dream_text(
     selected_mood = _select_mood(mood)
     selected_tone = _select_tone(tone)
     selected_story_length = _select_story_length(story_length)
-    clipped = raw_input.strip()[:70] or "\uc774\ub984 \uc5c6\ub294 \uc7a5\uba74"
+    clipped = raw_input.strip()[:70] or "이름 없는 장면"
     short_message = (
-        "\uc624\ub298 \ub5a0\uc624\ub978 \uafc8\uc744 \uc870\uc6a9\ud788 "
-        "\uac74\ub124\uace0 \uc2f6\uc5b4."
+        "오늘 떠오른 꿈을 조용히 "
+        "건네고 싶어."
     )
     return DreamTextResult(
-        title=f"{selected_mood}\ud55c \uafc8 \uc870\uac01",
+        title=f"{selected_mood}한 꿈 조각",
         short_message=short_message,
         summary=short_message,
         story=_apply_mock_length(
@@ -296,7 +296,7 @@ def _mock_dream_text(
             selected_story_length,
         ),
         main_mood=selected_mood,
-        tags=[selected_mood, "\uae30\uc5b5", "\uc120\ubb3c"],
+        tags=[selected_mood, "기억", "선물"],
         image_prompt=_build_final_image_prompt(
             _fallback_image_scene(clipped, ""), selected_mood
         ),
@@ -313,27 +313,26 @@ async def _generate_with_anthropic(
     selected_mood = _select_mood(mood)
     selected_tone = _select_tone(tone)
     selected_story_length = _select_story_length(story_length)
-    client = AsyncAnthropic(api_key=settings.anthropic_api_key)
-
-    message = await client.messages.create(
-        model=settings.anthropic_text_model,
-        max_tokens=STORY_LENGTH_GUIDES[selected_story_length]["max_tokens"],
-        temperature=0.55,
-        system=SYSTEM_PROMPT,
-        tools=[CREATE_DREAM_CARD_TOOL],
-        tool_choice={"type": "tool", "name": CREATE_DREAM_CARD_TOOL["name"]},
-        messages=[
-            {
-                "role": "user",
-                "content": _build_user_prompt(
-                    raw_input.strip(),
-                    selected_mood,
-                    selected_tone,
-                    selected_story_length,
-                ),
-            }
-        ],
-    )
+    async with AsyncAnthropic(api_key=settings.anthropic_api_key, timeout=60.0) as client:
+        message = await client.messages.create(
+            model=settings.anthropic_text_model,
+            max_tokens=STORY_LENGTH_GUIDES[selected_story_length]["max_tokens"],
+            temperature=0.55,
+            system=SYSTEM_PROMPT,
+            tools=[CREATE_DREAM_CARD_TOOL],
+            tool_choice={"type": "tool", "name": CREATE_DREAM_CARD_TOOL["name"]},
+            messages=[
+                {
+                    "role": "user",
+                    "content": _build_user_prompt(
+                        raw_input.strip(),
+                        selected_mood,
+                        selected_tone,
+                        selected_story_length,
+                    ),
+                }
+            ],
+        )
     tool_input = _extract_tool_input(message.content)
     input_tokens = getattr(message.usage, "input_tokens", 0)
     output_tokens = getattr(message.usage, "output_tokens", 0)
@@ -411,11 +410,11 @@ def _normalize_result(
     input_tokens: int,
     output_tokens: int,
 ) -> DreamTextResult:
-    title = _text(data.get("title"), "\uafc8 \uc870\uac01", 80)
+    title = _text(data.get("title"), "꿈 조각", 80)
     short_message = _text(
         data.get("shortMessage"),
-        "\uc624\ub298\uc758 \uafc8\uc744 \ub108\uc5d0\uac8c \uac74\ub124\uace0 "
-        "\uc2f6\uc5b4.",
+        "오늘의 꿈을 너에게 건네고 "
+        "싶어.",
         120,
     )
     story = _text(
@@ -494,14 +493,14 @@ def _apply_mock_length(story: str, story_length: str) -> str:
 def _apply_mock_tone(story: str, tone: str) -> str:
     if tone == TONE_CASUAL:
         return story.replace(
-            "\uc5c8\uc5b4\uc694.",
-            "\uc5c8\uc5b4.",
+            "었어요.",
+            "었어.",
         )
     if tone == TONE_MZ_COMIC:
         return (
             story.replace(
-                "\uc5c8\uc5b4\uc694.",
-                "\uc5c8\uc5b4.",
+                "었어요.",
+                "었어.",
                 2,
             )
             + " 장면 전환이 꽤 빠르고 이상해서, 눈앞에서 벌어지는 걸 "
@@ -509,8 +508,8 @@ def _apply_mock_tone(story: str, tone: str) -> str:
         )
     if tone == TONE_STORY:
         return story.replace(
-            "\uc5c8\uc5b4\uc694.",
-            "\uc5c8\uc2b5\ub2c8\ub2e4.",
+            "었어요.",
+            "었습니다.",
             2,
         )
     if tone == TONE_POETIC:
@@ -539,7 +538,7 @@ def _normalize_tags(value: Any, main_mood: str) -> list[str]:
         tags = []
 
     unique_tags: list[str] = []
-    for tag in [main_mood, *tags, "\uafc8"]:
+    for tag in [main_mood, *tags, "꿈"]:
         if tag and tag not in unique_tags:
             unique_tags.append(tag)
         if len(unique_tags) == 3:

@@ -5,6 +5,7 @@ from sqlalchemy import delete, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import BadRequestError
+from app.models.ai_generation import AiGenerationLog
 from app.models.chat import ChatMessage
 from app.models.dream import DailyGiveLimit, Dream, DreamComment, DreamReaction
 from app.models.friendship import Friendship
@@ -96,6 +97,12 @@ async def _delete_user_drafts(session: AsyncSession, user_id: UUID) -> None:
         return
     await session.execute(delete(DreamReaction).where(DreamReaction.dream_id.in_(draft_ids)))
     await session.execute(delete(DreamComment).where(DreamComment.dream_id.in_(draft_ids)))
+    # Usage logs outlive the draft but still reference it.
+    await session.execute(
+        update(AiGenerationLog)
+        .where(AiGenerationLog.dream_id.in_(draft_ids))
+        .values(dream_id=None)
+    )
     await session.execute(delete(Dream).where(Dream.id.in_(draft_ids)))
 
 

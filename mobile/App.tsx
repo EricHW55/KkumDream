@@ -5,7 +5,6 @@ import messaging, {
 } from '@react-native-firebase/messaging';
 import {
   Image,
-  InteractionManager,
   StatusBar,
   StyleSheet,
   Text,
@@ -146,27 +145,14 @@ function MorningDreamReminderScheduler() {
   const wakeReminderTime = useSettingsStore(state => state.wakeReminderTime);
 
   useEffect(() => {
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const interaction = InteractionManager.runAfterInteractions(() => {
-      timer = setTimeout(() => {
-        if (cancelled) {
-          return;
-        }
-        const task = enabled && token
-          ? scheduleMorningDreamReminder(wakeReminderTime)
-          : cancelMorningDreamReminder();
-        task.catch(() => undefined);
-      }, 1500);
-    });
+    const timer = setTimeout(() => {
+      const task = enabled && token
+        ? scheduleMorningDreamReminder(wakeReminderTime)
+        : cancelMorningDreamReminder();
+      task.catch(() => undefined);
+    }, 1500);
 
-    return () => {
-      cancelled = true;
-      if (timer) {
-        clearTimeout(timer);
-      }
-      interaction.cancel();
-    };
+    return () => clearTimeout(timer);
   }, [enabled, token, wakeReminderTime]);
 
   return null;

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef } from 'react';
-import { InteractionManager } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 
 import { useEntitlement, usePassInfo } from './usePass';
@@ -7,15 +6,10 @@ import { getPlatformPassProductId } from '../api/billing';
 import { recoverPassPurchases } from '../services/passPurchases';
 import { useSessionStore } from '../store/sessionStore';
 
-type PassPurchaseRecoveryOptions = {
-  auto?: boolean;
-  autoDelayMs?: number;
-};
+// Leaves app startup alone before talking to the store.
+const AUTO_RECOVERY_DELAY_MS = 2500;
 
-export function usePassPurchaseRecovery({
-  auto = false,
-  autoDelayMs = 2500,
-}: PassPurchaseRecoveryOptions = {}) {
+export function usePassPurchaseRecovery({ auto = false } = {}) {
   const { data: passInfo } = usePassInfo();
   const { data: entitlement } = useEntitlement();
   const productId = getPlatformPassProductId(passInfo);
@@ -23,7 +17,7 @@ export function usePassPurchaseRecovery({
   const userId = useSessionStore(state => state.userId);
   const queryClient = useQueryClient();
   const isRecovering = useRef(false);
-  const hasAutoRecovered = useRef(false);
+  const autoRecoveredUserId = useRef<string | null>(null);
 
   const recover = useCallback(async (): Promise<number> => {
     if (!productId || !token || !userId || isRecovering.current) {
@@ -46,42 +40,22 @@ export function usePassPurchaseRecovery({
   useEffect(() => {
     if (
       !auto ||
-      hasAutoRecovered.current ||
       !productId ||
       !token ||
       !userId ||
+      autoRecoveredUserId.current === userId ||
       entitlement?.active !== false
     ) {
       return undefined;
     }
 
-    hasAutoRecovered.current = true;
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const interaction = InteractionManager.runAfterInteractions(() => {
-      timer = setTimeout(() => {
-        if (!cancelled) {
-          recover().catch(() => undefined);
-        }
-      }, autoDelayMs);
-    });
+    const timer = setTimeout(() => {
+      autoRecoveredUserId.current = userId;
+      recover().catch(() => undefined);
+    }, AUTO_RECOVERY_DELAY_MS);
 
-    return () => {
-      cancelled = true;
-      if (timer) {
-        clearTimeout(timer);
-      }
-      interaction.cancel();
-    };
-  }, [
-    auto,
-    autoDelayMs,
-    entitlement?.active,
-    productId,
-    recover,
-    token,
-    userId,
-  ]);
+    return () => clearTimeout(timer);
+  }, [auto, entitlement?.active, productId, recover, token, userId]);
 
   return recover;
 }

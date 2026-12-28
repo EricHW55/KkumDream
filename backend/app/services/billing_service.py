@@ -6,6 +6,7 @@ import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from time import time
+from urllib.parse import quote
 from uuid import UUID
 
 import httpx
@@ -98,7 +99,8 @@ def _get_credentials() -> service_account.Credentials:
 
 def _fetch_access_token() -> str:
     creds = _get_credentials()
-    creds.refresh(GoogleAuthRequest())
+    if not creds.valid:
+        creds.refresh(GoogleAuthRequest())
     return creds.token
 
 
@@ -321,7 +323,8 @@ async def verify_purchase_token(purchase_token: str) -> SubscriptionStatus:
     token = await asyncio.to_thread(_fetch_access_token)
     url = (
         f"{_API_BASE}/androidpublisher/v3/applications/"
-        f"{settings.android_package_name}/purchases/subscriptionsv2/tokens/{purchase_token}"
+        f"{settings.android_package_name}/purchases/subscriptionsv2/tokens/"
+        f"{quote(purchase_token, safe='')}"
     )
     async with httpx.AsyncClient(timeout=15.0) as client:
         resp = await client.get(url, headers={"Authorization": f"Bearer {token}"})
@@ -353,7 +356,7 @@ async def verify_apple_purchase_token(
 
     token = _build_apple_server_api_token()
     base_url = _apple_api_base(environment)
-    url = f"{base_url}/inApps/v1/transactions/{transaction_id}"
+    url = f"{base_url}/inApps/v1/transactions/{quote(transaction_id, safe='')}"
 
     async with httpx.AsyncClient(timeout=15.0) as client:
         resp = await client.get(url, headers={"Authorization": f"Bearer {token}"})
@@ -596,27 +599,28 @@ def _revoke_subscription(
 
 
 async def reconcile_active_subscriptions(session: AsyncSession) -> int:
-    now = datetime.now(UTC)
     result = await session.scalars(
         select(Subscription).where(
             Subscription.store == STORE_GOOGLE_PLAY,
             Subscription.state.in_(ENTITLED_STATES),
             Subscription.expires_at.is_not(None),
-            Subscription.expires_at > now,
+            Subscription.expires_at > datetime.now(UTC),
         )
     )
-    subscriptions = list(result)
     refreshed = 0
-    for sub in subscriptions:
-        status = await verify_purchase_token(sub.purchase_token)
+    for sub in result.all():
+        try:
+            status = await verify_purchase_token(sub.purchase_token)
+        except (BillingVerificationError, httpx.HTTPError):
+            # One bad token must not keep every other subscription from refreshing.
+            logger.warning("Could not reconcile subscription %s", sub.id, exc_info=True)
+            continue
         try:
             validate_verified_status(sub.user_id, status)
         except BillingVerificationError as exc:
             _revoke_subscription(sub, reason=str(exc))
         else:
             _write_status(sub, sub.purchase_token, status, sub.latest_notification_type)
-        refreshed += 1
-
-    if refreshed:
         await session.commit()
+        refreshed += 1
     return refreshed

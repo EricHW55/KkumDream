@@ -655,7 +655,8 @@ async def claim_dream_via_token(
     token: str,
 ) -> Dream:
     record = await session.scalar(
-        select(DreamClaimToken).where(DreamClaimToken.token == token)
+        # Lock the token so two people opening the same link cannot both claim it.
+        select(DreamClaimToken).where(DreamClaimToken.token == token).with_for_update()
     )
     if record is None:
         raise NotFoundError("Invalid claim token")

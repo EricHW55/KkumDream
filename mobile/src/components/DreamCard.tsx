@@ -8,7 +8,6 @@ import type {
 import {
   Alert,
   Image,
-  InteractionManager,
   Platform,
   Pressable,
   StyleSheet,
@@ -42,6 +41,7 @@ import { interactionStyles } from '../theme/interactions';
 import { handwritingFont, fontFamily } from '../theme/typography';
 import { saveDreamImage, shareDreamImage } from '../native/dreamImageActions';
 import type { Dream, DreamLetterPaper } from '../types/dream';
+import { isImagePending } from '../utils/dreams';
 import { getCachedRooms } from '../data/dreamRepository';
 import { getDisplayMember } from '../data/members';
 import { useSessionStore } from '../store/sessionStore';
@@ -53,38 +53,15 @@ const LETTER_LINE_MAX_COUNT = 72;
 const LETTER_LINE_CHAR_WIDTH = 18;
 const LETTER_EXTRA_LINE_COUNT = 3;
 const DEFAULT_LETTER_CONTENT_PADDING = { top: 16, bottom: 16 };
-const DEFAULT_LETTER_TEXT_INSET = { top: 0, bottom: 0 };
-const LETTER_CONTENT_PADDING_BY_PAPER: Record<
-  DreamLetterPaper,
-  { top: number; bottom: number }
+const LETTER_CONTENT_PADDING_BY_PAPER: Partial<
+  Record<DreamLetterPaper, { top: number; bottom: number }>
 > = {
-  plain: DEFAULT_LETTER_CONTENT_PADDING,
-  lined: DEFAULT_LETTER_CONTENT_PADDING,
-  ornament: DEFAULT_LETTER_CONTENT_PADDING,
-  vintage: DEFAULT_LETTER_CONTENT_PADDING,
-  botanical: DEFAULT_LETTER_CONTENT_PADDING,
   moonlit: { top: 34, bottom: 128 },
   postcard: { top: 36, bottom: 16 },
   butterfly: { top: 42, bottom: 112 },
   rose: { top: 22, bottom: 82 },
   seashell_beach: { top: 42, bottom: 130 },
   cat_nap: { top: 38, bottom: 152 },
-};
-const LETTER_TEXT_INSET_BY_PAPER: Record<
-  DreamLetterPaper,
-  { top: number; bottom: number }
-> = {
-  plain: DEFAULT_LETTER_TEXT_INSET,
-  lined: DEFAULT_LETTER_TEXT_INSET,
-  ornament: DEFAULT_LETTER_TEXT_INSET,
-  vintage: DEFAULT_LETTER_TEXT_INSET,
-  botanical: DEFAULT_LETTER_TEXT_INSET,
-  moonlit: DEFAULT_LETTER_TEXT_INSET,
-  postcard: DEFAULT_LETTER_TEXT_INSET,
-  butterfly: DEFAULT_LETTER_TEXT_INSET,
-  rose: DEFAULT_LETTER_TEXT_INSET,
-  seashell_beach: DEFAULT_LETTER_TEXT_INSET,
-  cat_nap: DEFAULT_LETTER_TEXT_INSET,
 };
 export const POSTCARD_STAMP_VARIANTS = [
   { accent: '#A9815B', background: 'rgba(251, 233, 196, 0.76)', mark: '✦' },
@@ -105,14 +82,6 @@ const ILLUSTRATED_LETTER_PAPER_BACKGROUNDS: Partial<
   seashell_beach: letterPaperSeashellBeach,
   cat_nap: letterPaperCatNap,
 };
-const ILLUSTRATED_LETTER_PAPER_BACKGROUND_SOURCES = [
-  letterPaperMoonlitSleepTextured,
-  letterPaperFlowerRainStopTextured,
-  letterPaperButterflyBreathTextured,
-  letterPaperSeashellBeach,
-  letterPaperCatNap,
-] as const;
-
 type Props = {
   dream: Dream;
   size?: 'feed' | 'full';
@@ -187,12 +156,17 @@ export function DreamCard({
   const cardHeight = Math.round(layoutCardWidth / DREAM_CARD_ASPECT_RATIO);
   const sceneHeight = Math.round(cardHeight * cardScale);
   const imageHeight = Math.round(cardHeight * 0.54);
+  const hasGiverName = Boolean(giverNameOverride ?? dream.giverDisplayName);
+  const hasReceiverName = Boolean(
+    !dream.receiverId || (receiverNameOverride ?? dream.receiverDisplayName),
+  );
   const roomMembers = useMemo(() => {
-    if (giverNameOverride && (receiverNameOverride || !dream.receiverId)) {
+    // Reading the room cache parses JSON, so skip it when both names are known.
+    if (hasGiverName && hasReceiverName) {
       return [];
     }
     return getCachedRooms(sessionUserId).flatMap(room => room.members ?? []);
-  }, [dream.receiverId, giverNameOverride, receiverNameOverride, sessionUserId]);
+  }, [hasGiverName, hasReceiverName, sessionUserId]);
   const giverName =
     giverNameOverride ??
     dream.giverDisplayName ??
@@ -226,8 +200,7 @@ export function DreamCard({
   const [isFullImageReady, setIsFullImageReady] = useState(false);
   const [didFullImageFail, setDidFullImageFail] = useState(false);
   const hasImage = Boolean(displayImageUrl) && !didRemoteImageFail;
-  const isImageGenerating =
-    dream.imageStatus === 'queued' || dream.imageStatus === 'generating';
+  const isImageGenerating = isImagePending(dream);
   const design = normalizeDreamDesign(dream.design);
   const designTheme = CARD_COLOR_THEMES[design.cardColor];
   const imageTextureLabel = getImageTextureLabel(design.imageTexture);
@@ -292,13 +265,8 @@ export function DreamCard({
   const letterContentPadding =
     LETTER_CONTENT_PADDING_BY_PAPER[design.letterPaper] ??
     DEFAULT_LETTER_CONTENT_PADDING;
-  const letterTextInset =
-    LETTER_TEXT_INSET_BY_PAPER[design.letterPaper] ?? DEFAULT_LETTER_TEXT_INSET;
   const letterContentVerticalPadding =
-    letterContentPadding.top +
-    letterContentPadding.bottom +
-    letterTextInset.top +
-    letterTextInset.bottom;
+    letterContentPadding.top + letterContentPadding.bottom;
   const letterViewportContentHeight =
     backScrollViewportHeight > 0
       ? Math.max(0, backScrollViewportHeight - letterContentVerticalPadding)
@@ -309,14 +277,13 @@ export function DreamCard({
     backScrollViewportHeight > 0
       ? letterTextHeight > letterViewportContentHeight + BACK_SCROLL_EDGE_EPS
       : estimatedLetterTextHeight > visibleLetterLineCount * letterLineHeight;
+  const illustratedLetterPaperBackground =
+    ILLUSTRATED_LETTER_PAPER_BACKGROUNDS[design.letterPaper];
+  const usesIllustratedLetterPaper = Boolean(illustratedLetterPaperBackground);
   const hasLetterRules =
+    !usesIllustratedLetterPaper &&
     design.letterPaper !== 'plain' &&
-    design.letterPaper !== 'postcard' &&
-    design.letterPaper !== 'moonlit' &&
-    design.letterPaper !== 'butterfly' &&
-    design.letterPaper !== 'rose' &&
-    design.letterPaper !== 'seashell_beach' &&
-    design.letterPaper !== 'cat_nap';
+    design.letterPaper !== 'postcard';
   const filledLetterRuleLineCount =
     fillLetterRules && design.letterPaper === 'lined'
       ? backScrollViewportHeight > 0
@@ -333,15 +300,6 @@ export function DreamCard({
       measuredLetterLineCount + LETTER_EXTRA_LINE_COUNT,
     ),
   );
-  const isMoonlitLetterPaper = design.letterPaper === 'moonlit';
-  const usesIllustratedLetterPaper =
-    design.letterPaper === 'moonlit' ||
-    design.letterPaper === 'butterfly' ||
-    design.letterPaper === 'rose' ||
-    design.letterPaper === 'seashell_beach' ||
-    design.letterPaper === 'cat_nap';
-  const illustratedLetterPaperBackground =
-    ILLUSTRATED_LETTER_PAPER_BACKGROUNDS[design.letterPaper];
   const letterRuleColor = isDarkTheme
     ? 'rgba(217, 199, 147, 0.24)'
     : 'rgba(113, 91, 64, 0.26)';
@@ -386,23 +344,9 @@ export function DreamCard({
       return undefined;
     }
 
-    let isCancelled = false;
-    let frameId: number | null = null;
-    const task = InteractionManager.runAfterInteractions(() => {
-      frameId = requestAnimationFrame(() => {
-        if (!isCancelled) {
-          setCanStartFullImageLoad(true);
-        }
-      });
-    });
-
-    return () => {
-      isCancelled = true;
-      task.cancel?.();
-      if (frameId !== null) {
-        cancelAnimationFrame(frameId);
-      }
-    };
+    // Let the thumbnail paint before the full image starts competing with it.
+    const frameId = requestAnimationFrame(() => setCanStartFullImageLoad(true));
+    return () => cancelAnimationFrame(frameId);
   }, [displayImageUrl, fullImageUrl]);
 
   useEffect(() => {
@@ -855,106 +799,38 @@ export function DreamCard({
                         ]}
                       />
                       <View style={styles.movieTicketGrid}>
-                        <View style={styles.movieTicketInfoCell}>
-                          <Text
-                            style={[
-                              styles.movieTicketLabel,
-                              {
-                                color: titleColor,
-                                fontFamily: frontBodyFamily,
-                              },
-                            ]}
-                          >
-                            FROM :
-                          </Text>
-                          <Text
-                            style={[
-                              styles.movieTicketValue,
-                              {
-                                color: titleColor,
-                                fontFamily: frontBodyFamily,
-                              },
-                            ]}
-                            numberOfLines={1}
-                          >
-                            {giverName}
-                          </Text>
-                        </View>
-                        <View style={styles.movieTicketInfoCell}>
-                          <Text
-                            style={[
-                              styles.movieTicketLabel,
-                              {
-                                color: titleColor,
-                                fontFamily: frontBodyFamily,
-                              },
-                            ]}
-                          >
-                            TO :
-                          </Text>
-                          <Text
-                            style={[
-                              styles.movieTicketValue,
-                              {
-                                color: titleColor,
-                                fontFamily: frontBodyFamily,
-                              },
-                            ]}
-                            numberOfLines={1}
-                          >
-                            {receiverName}
-                          </Text>
-                        </View>
-                        <View style={styles.movieTicketInfoCell}>
-                          <Text
-                            style={[
-                              styles.movieTicketLabel,
-                              {
-                                color: titleColor,
-                                fontFamily: frontBodyFamily,
-                              },
-                            ]}
-                          >
-                            DATE :
-                          </Text>
-                          <Text
-                            style={[
-                              styles.movieTicketValue,
-                              {
-                                color: titleColor,
-                                fontFamily: frontBodyFamily,
-                              },
-                            ]}
-                            numberOfLines={1}
-                          >
-                            {frontDate}
-                          </Text>
-                        </View>
-                        <View style={styles.movieTicketInfoCell}>
-                          <Text
-                            style={[
-                              styles.movieTicketLabel,
-                              {
-                                color: titleColor,
-                                fontFamily: frontBodyFamily,
-                              },
-                            ]}
-                          >
-                            TAG :
-                          </Text>
-                          <Text
-                            style={[
-                              styles.movieTicketValue,
-                              {
-                                color: titleColor,
-                                fontFamily: frontBodyFamily,
-                              },
-                            ]}
-                            numberOfLines={1}
-                          >
-                            {ticketTagText}
-                          </Text>
-                        </View>
+                        {[
+                          ['FROM :', giverName],
+                          ['TO :', receiverName],
+                          ['DATE :', frontDate],
+                          ['TAG :', ticketTagText],
+                        ].map(([label, value]) => (
+                          <View key={label} style={styles.movieTicketInfoCell}>
+                            <Text
+                              style={[
+                                styles.movieTicketLabel,
+                                {
+                                  color: titleColor,
+                                  fontFamily: frontBodyFamily,
+                                },
+                              ]}
+                            >
+                              {label}
+                            </Text>
+                            <Text
+                              style={[
+                                styles.movieTicketValue,
+                                {
+                                  color: titleColor,
+                                  fontFamily: frontBodyFamily,
+                                },
+                              ]}
+                              numberOfLines={1}
+                            >
+                              {value}
+                            </Text>
+                          </View>
+                        ))}
                       </View>
                       <View style={styles.movieTicketFooter}>
                         <Text
@@ -1196,7 +1072,8 @@ export function DreamCard({
                       styles.seashellBeachLetterPaper,
                     design.letterPaper === 'cat_nap' &&
                       styles.catNapLetterPaper,
-                    isMoonlitLetterPaper && styles.moonlitLetterPaper,
+                    design.letterPaper === 'moonlit' &&
+                      styles.moonlitLetterPaper,
                     { borderColor: frameBorderColor },
                   ]}
                 >
@@ -1444,8 +1321,6 @@ export function DreamCard({
                           {
                             color: letterTextColor,
                             lineHeight: letterLineHeight,
-                            paddingTop: letterTextInset.top,
-                            paddingBottom: letterTextInset.bottom,
                           },
                         ]}
                       >
@@ -1499,7 +1374,7 @@ export function DreamCard({
 export function DreamCardLetterPaperBackgroundPreloader() {
   return (
     <View pointerEvents="none" style={styles.letterPaperBackgroundPreloader}>
-      {ILLUSTRATED_LETTER_PAPER_BACKGROUND_SOURCES.map((source, index) => (
+      {Object.values(ILLUSTRATED_LETTER_PAPER_BACKGROUNDS).map((source, index) => (
         <Image
           key={`letter-paper-background-preload-${index}`}
           resizeMode="stretch"
@@ -1937,15 +1812,6 @@ const styles = StyleSheet.create({
   },
   darkNotePaper: {
     backgroundColor: 'rgba(255,255,255,0.08)',
-  },
-  fromToCell: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: 6,
-  },
-  fromToCellRight: {
-    justifyContent: 'flex-start',
   },
   fromToLabel: {
     fontSize: 7.5,

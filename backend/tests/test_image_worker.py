@@ -1,0 +1,119 @@
+"""The queue rules need real Postgres rows; see test_social.py for the opt-in."""
+
+from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import delete, select
+
+from app.core.database import AsyncSessionLocal, engine
+from app.models import AiGenerationJob, AiGenerationLog, Dream, User
+from app.workers import image_worker
+from tests.test_social import pytestmark  # noqa: F401
+
+
+@pytest.fixture
+async def queue(monkeypatch):
+    monkeypatch.setattr(image_worker, "generate_image_url", AsyncMock(return_value="https://x/i"))
+    monkeypatch.setattr(image_worker, "store_generated_image", AsyncMock(return_value=("c", "t")))
+
+    created = []
+
+    async def add(status="pending", attempts=0, age=timedelta()):
+        uid, did = uuid4(), uuid4()
+        created.append(did)
+        async with AsyncSessionLocal() as db:
+            db.add(User(id=uid, nickname="a", provider="mock", provider_user_id=str(uid)))
+            await db.flush()
+            db.add(
+                Dream(
+                    id=did,
+                    giver_id=uid,
+                    receiver_label="b",
+                    title="t",
+                    raw_input="r",
+                    short_message="m",
+                    summary="s",
+                    story="s",
+                    image_prompt="p",
+                    main_mood="몽환",
+                    status="given",
+                    image_status="generating" if status == "running" else "queued",
+                )
+            )
+            await db.flush()
+            db.add(
+                AiGenerationJob(
+                    user_id=uid,
+                    dream_id=did,
+                    generation_type="image",
+                    status=status,
+                    attempt_count=attempts,
+                    # Oldest first, so jobs from other test files never run ahead of this one.
+                    created_at=datetime(2020, 1, 1, tzinfo=UTC),
+                    updated_at=datetime.now(UTC) - age,
+                )
+            )
+            await db.commit()
+        return did
+
+    async def state(did):
+        async with AsyncSessionLocal() as db:
+            job = await db.scalar(select(AiGenerationJob).where(AiGenerationJob.dream_id == did))
+            logs = await db.scalars(
+                select(AiGenerationLog.cost_estimate)
+                .where(AiGenerationLog.dream_id == did)
+                .order_by(AiGenerationLog.created_at)
+            )
+            dream = await db.get(Dream, did)
+            costs = [None if cost is None else float(cost) for cost in logs]
+            return job.status, job.attempt_count, dream.image_status, costs
+
+    yield add, state
+    # A job left pending would be picked up by the next run on the same database.
+    async with AsyncSessionLocal() as db:
+        await db.execute(delete(AiGenerationJob).where(AiGenerationJob.dream_id.in_(created)))
+        await db.commit()
+    await engine.dispose()
+
+
+async def test_success_stores_urls_and_cost(queue):
+    add, state = queue
+    did = await add()
+    assert await image_worker.run_once()
+    assert await state(did) == ("succeeded", 1, "ready", [0.003])
+
+
+async def test_storage_failure_records_cost_and_stays_queued_until_the_last_attempt(queue):
+    add, state = queue
+    image_worker.store_generated_image.side_effect = RuntimeError("R2 down")
+    did = await add()
+    assert await image_worker.run_once()
+    assert await state(did) == ("pending", 1, "queued", [0.003])
+    assert await image_worker.run_once()
+    assert await state(did) == ("failed", 2, "failed", [0.003, 0.003])
+
+
+async def test_generation_failure_records_no_cost(queue):
+    add, state = queue
+    image_worker.generate_image_url.side_effect = RuntimeError("Replicate down")
+    did = await add(attempts=1)
+    assert await image_worker.run_once()
+    assert await state(did) == ("failed", 2, "failed", [None])
+
+
+@pytest.mark.parametrize(
+    ("attempts", "age_minutes", "expected"),
+    [
+        (1, 20, ("pending", 1, "queued", [])),
+        (2, 20, ("failed", 2, "failed", [])),
+        (1, 1, ("running", 1, "generating", [])),
+    ],
+)
+async def test_only_abandoned_jobs_are_recovered(queue, attempts, age_minutes, expected):
+    add, state = queue
+    did = await add("running", attempts, timedelta(minutes=age_minutes))
+    await image_worker.recover_stale_jobs()
+    assert await state(did) == expected
+

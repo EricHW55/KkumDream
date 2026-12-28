@@ -48,7 +48,6 @@ import {
 } from '../api/dreams';
 import { blockUser, reportContent } from '../api/safety';
 import { getCacheUpdatedAt, readCache, writeCache } from '../data/cache';
-import { getCurrentUserId, isCurrentUserId } from '../data/currentUser';
 import { applyDreamPreviewToCaches } from '../data/dreamRepository';
 import { getDisplayMember } from '../data/members';
 import {
@@ -67,35 +66,13 @@ import type {
   DreamReactionType,
 } from '../types/dream';
 import { DREAM_REACTION_TYPES } from '../types/dream';
+import { isImagePending } from '../utils/dreams';
 
 const emptyReactionSummary: DreamReactionSummary[] = DREAM_REACTION_TYPES.map(
   reactionType => ({ reactionType, count: 0, reacted: false }),
 );
 
 type Props = NativeStackScreenProps<RootStackParamList, 'DreamDetail'>;
-
-const initialComments: DreamComment[] = [
-  {
-    id: 'comment-1',
-    dreamId: 'mock-dream',
-    authorId: 'mock-user-2',
-    authorNickname: '유하람',
-    authorProfileImageUrl: null,
-    content: '이 꿈은 색감이 너무 선명해서 카드로 보면 더 오래 기억될 것 같아.',
-    isOwnerMain: true,
-    createdAt: new Date().toISOString(),
-  },
-  {
-    id: 'comment-2',
-    dreamId: 'mock-dream',
-    authorId: 'mock-user-3',
-    authorNickname: '권민준',
-    authorProfileImageUrl: null,
-    content: '다시 읽으니까 장면이 이어지는 느낌이라 좋다.',
-    isOwnerMain: false,
-    createdAt: new Date().toISOString(),
-  },
-];
 
 export function DreamDetailScreen({ route, navigation }: Props) {
   const insets = useSafeAreaInsets();
@@ -108,12 +85,10 @@ export function DreamDetailScreen({ route, navigation }: Props) {
   const [displayDream, setDisplayDream] = useState(route.params.dream);
   const dream = displayDream;
   const token = useSessionStore(state => state.token);
-  const user = useSessionStore(state => state.user);
   const sessionUserId = useSessionStore(state => state.userId);
-  const currentUserId = getCurrentUserId(sessionUserId);
-  const isSender = isCurrentUserId(dream.giverId, sessionUserId);
+  const isSender = dream.giverId === sessionUserId;
   const isReceiver = Boolean(
-    dream.receiverId && isCurrentUserId(dream.receiverId, sessionUserId),
+    dream.receiverId && dream.receiverId === sessionUserId,
   );
   const [commentDraft, setCommentDraft] = useState('');
   const [commentInputKey, setCommentInputKey] = useState(0);
@@ -121,7 +96,6 @@ export function DreamDetailScreen({ route, navigation }: Props) {
   const [safetyStatus, setSafetyStatus] = useState<string | null>(null);
   const [isSafetyMenuOpen, setIsSafetyMenuOpen] = useState(false);
   const [isSubmittingComment, setIsSubmittingComment] = useState(false);
-  const [localComments, setLocalComments] = useState(initialComments);
   const [isPageScrollEnabled, setIsPageScrollEnabled] = useState(true);
   const [showFlipGuide, setShowFlipGuide] = useState(
     () => !hasSeenCardFlipGuide(),
@@ -151,7 +125,7 @@ export function DreamDetailScreen({ route, navigation }: Props) {
   // from the card they chose to send makes no sense (and is still possible via
   // that user's comment if ever needed), so don't offer it on your own card.
   const canBlockCounterpart = Boolean(
-    token && counterpartUserId && counterpartUserId !== currentUserId && !isSender,
+    token && counterpartUserId && counterpartUserId !== sessionUserId && !isSender,
   );
   // The card's text/image is authored by the giver, so the sender has nothing to
   // report on their own card. The receiver or a room member viewing it still can.
@@ -160,7 +134,7 @@ export function DreamDetailScreen({ route, navigation }: Props) {
   const commentsQueryKey = ['dreams', dream.id, 'comments', token] as const;
   const commentsCacheKey = `comments:${dream.id}`;
   const reactionsQueryKey = ['dreams', dream.id, 'reactions', token] as const;
-  const { data: remoteComments = [] } = useQuery({
+  const { data: remoteComments } = useQuery({
     queryKey: commentsQueryKey,
     queryFn: () =>
       fetchDreamComments(dream.id, token).catch(
@@ -176,16 +150,14 @@ export function DreamDetailScreen({ route, navigation }: Props) {
   });
 
   useEffect(() => {
-    if (token) {
+    if (token && remoteComments) {
       writeCache(commentsCacheKey, remoteComments);
     }
   }, [commentsCacheKey, remoteComments, token]);
   const { data: reactionSummary = emptyReactionSummary } = useQuery({
     queryKey: reactionsQueryKey,
-    queryFn: () =>
-      fetchDreamReactions(dream.id, token).catch(() => emptyReactionSummary),
+    queryFn: () => fetchDreamReactions(dream.id, token),
     enabled: Boolean(token),
-    initialData: emptyReactionSummary,
     staleTime: 30 * 1000,
   });
   const mergeDreamUpdate = useCallback(
@@ -295,8 +267,7 @@ export function DreamDetailScreen({ route, navigation }: Props) {
     return () => clearTimeout(timer);
   }, [showFlipGuide]);
 
-  const comments = token ? remoteComments : localComments;
-  const visibleComments = comments.filter(
+  const visibleComments = (remoteComments ?? []).filter(
     comment => comment.authorId !== dream.giverId,
   );
   const ownerComment =
@@ -336,24 +307,18 @@ export function DreamDetailScreen({ route, navigation }: Props) {
     }
     setCommentError(null);
 
-    if (token) {
-      try {
-        await deleteDreamComment(dream.id, commentId, token);
-        queryClient.setQueryData<DreamComment[]>(
-          commentsQueryKey,
-          currentComments =>
-            (currentComments ?? []).filter(comment => comment.id !== commentId),
-        );
-      } catch (error) {
-        setCommentError(
-          error instanceof Error ? error.message : '댓글을 삭제하지 못했어요.',
-        );
-      }
-      return;
+    try {
+      await deleteDreamComment(dream.id, commentId, token);
+      queryClient.setQueryData<DreamComment[]>(
+        commentsQueryKey,
+        currentComments =>
+          (currentComments ?? []).filter(comment => comment.id !== commentId),
+      );
+    } catch (error) {
+      setCommentError(
+        error instanceof Error ? error.message : '댓글을 삭제하지 못했어요.',
+      );
     }
-    setLocalComments(currentComments =>
-      currentComments.filter(comment => comment.id !== commentId),
-    );
   };
 
   const reportDreamContent = async () => {
@@ -368,7 +333,7 @@ export function DreamDetailScreen({ route, navigation }: Props) {
           targetType: 'dream',
           targetId: dream.id,
           reportedUserId:
-            counterpartUserId && counterpartUserId !== currentUserId
+            counterpartUserId && counterpartUserId !== sessionUserId
               ? counterpartUserId
               : null,
           reason: 'inappropriate',
@@ -384,7 +349,7 @@ export function DreamDetailScreen({ route, navigation }: Props) {
   };
 
   const blockCounterpartUser = async () => {
-    if (!token || !counterpartUserId || counterpartUserId === currentUserId) {
+    if (!token || !counterpartUserId || counterpartUserId === sessionUserId) {
       setSafetyStatus('차단할 사용자를 찾지 못했어요.');
       return;
     }
@@ -484,7 +449,7 @@ export function DreamDetailScreen({ route, navigation }: Props) {
           targetType: 'comment',
           targetId: comment.id,
           reportedUserId:
-            comment.authorId !== currentUserId ? comment.authorId : null,
+            comment.authorId !== sessionUserId ? comment.authorId : null,
           reason: 'inappropriate',
         },
         token,
@@ -498,7 +463,7 @@ export function DreamDetailScreen({ route, navigation }: Props) {
   };
 
   const blockCommentAuthor = async (comment: DreamComment) => {
-    if (!token || comment.authorId === currentUserId) {
+    if (!token || comment.authorId === sessionUserId) {
       setSafetyStatus('차단할 사용자를 찾지 못했어요.');
       return;
     }
@@ -507,9 +472,6 @@ export function DreamDetailScreen({ route, navigation }: Props) {
       await blockUser(comment.authorId, token);
       queryClient.setQueryData<DreamComment[]>(commentsQueryKey, current =>
         (current ?? []).filter(item => item.authorId !== comment.authorId),
-      );
-      setLocalComments(current =>
-        current.filter(item => item.authorId !== comment.authorId),
       );
       await queryClient.invalidateQueries({ queryKey: ['dreams'] });
       setSafetyStatus('차단했어요. 해당 사용자의 댓글이 숨겨져요.');
@@ -537,7 +499,7 @@ export function DreamDetailScreen({ route, navigation }: Props) {
   };
 
   const confirmBlockCommentAuthor = async (comment: DreamComment) => {
-    if (comment.authorId === currentUserId) {
+    if (comment.authorId === sessionUserId) {
       return;
     }
     const ok = await confirm({
@@ -561,28 +523,11 @@ export function DreamDetailScreen({ route, navigation }: Props) {
     setCommentError(null);
     setIsSubmittingComment(true);
     try {
-      if (token) {
-        const nextComment = await addDreamComment(dream.id, content, token);
-        queryClient.setQueryData<DreamComment[]>(
-          commentsQueryKey,
-          currentComments => [...(currentComments ?? []), nextComment],
-        );
-      } else {
-        setLocalComments(currentComments => [
-          ...currentComments,
-          {
-            id: `local-comment-${Date.now()}`,
-            dreamId: dream.id,
-            authorId: currentUserId,
-            authorNickname:
-              user?.nickname ?? getDisplayMember(currentUserId).name,
-            authorProfileImageUrl: user?.profileImageUrl ?? null,
-            content,
-            isOwnerMain: dream.receiverId === currentUserId,
-            createdAt: new Date().toISOString(),
-          },
-        ]);
-      }
+      const nextComment = await addDreamComment(dream.id, content, token);
+      queryClient.setQueryData<DreamComment[]>(
+        commentsQueryKey,
+        currentComments => [...(currentComments ?? []), nextComment],
+      );
     } catch (error) {
       setCommentError(
         error instanceof Error ? error.message : '댓글을 등록하지 못했어요.',
@@ -776,9 +721,9 @@ export function DreamDetailScreen({ route, navigation }: Props) {
             <CommentItem
               comment={ownerComment}
               isOwner
-              canDelete={ownerComment.authorId === currentUserId}
-              canReport={ownerComment.authorId !== currentUserId && !ownerComment.isHidden}
-              canBlock={ownerComment.authorId !== currentUserId && !ownerComment.isHidden}
+              canDelete={ownerComment.authorId === sessionUserId}
+              canReport={ownerComment.authorId !== sessionUserId && !ownerComment.isHidden}
+              canBlock={ownerComment.authorId !== sessionUserId && !ownerComment.isHidden}
               onDelete={() => onDeleteComment(ownerComment.id)}
               onReport={() => confirmReportComment(ownerComment)}
               onBlock={() => confirmBlockCommentAuthor(ownerComment)}
@@ -789,9 +734,9 @@ export function DreamDetailScreen({ route, navigation }: Props) {
             <CommentItem
               key={comment.id}
               comment={comment}
-              canDelete={comment.authorId === currentUserId}
-              canReport={comment.authorId !== currentUserId && !comment.isHidden}
-              canBlock={comment.authorId !== currentUserId && !comment.isHidden}
+              canDelete={comment.authorId === sessionUserId}
+              canReport={comment.authorId !== sessionUserId && !comment.isHidden}
+              canBlock={comment.authorId !== sessionUserId && !comment.isHidden}
               onDelete={() => onDeleteComment(comment.id)}
               onReport={() => confirmReportComment(comment)}
               onBlock={() => confirmBlockCommentAuthor(comment)}
@@ -964,10 +909,6 @@ function buildShareLinkMessage(dream: Dream, shareUrl: string) {
   const recipient = dream.receiverLabel?.trim();
   const recipientText = recipient ? `${recipient}에게 전하는 꿈` : '전하는 꿈';
   return `${recipientText}\n"${dream.shortMessage}"\n\n${shareUrl}\n\n링크를 열면 꿈드림 앱에서 선물받은 꿈을 받을 수 있어요.`;
-}
-
-function isImagePending(dream?: Dream) {
-  return dream?.imageStatus === 'queued' || dream?.imageStatus === 'generating';
 }
 
 function CommentItem({

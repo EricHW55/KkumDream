@@ -129,7 +129,7 @@ async def upload_front_preview(
 ) -> DreamOut:
     if version < 1 or version > 1000:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=422,
             detail="Invalid preview version",
         )
     if file.content_type and not file.content_type.startswith("image/"):
@@ -145,7 +145,7 @@ async def upload_front_preview(
         )
     if len(image_bytes) > MAX_FRONT_PREVIEW_UPLOAD_BYTES:
         raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            status_code=413,
             detail="미리보기 이미지는 5MB 이하로 업로드해주세요.",
         )
     try:
