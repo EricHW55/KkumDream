@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app.core.database import AsyncSessionLocal, engine
 from app.models import AiGenerationJob, AiGenerationLog, Dream, User
@@ -18,8 +18,11 @@ async def queue(monkeypatch):
     monkeypatch.setattr(image_worker, "generate_image_url", AsyncMock(return_value="https://x/i"))
     monkeypatch.setattr(image_worker, "store_generated_image", AsyncMock(return_value=("c", "t")))
 
+    created = []
+
     async def add(status="pending", attempts=0, age=timedelta()):
         uid, did = uuid4(), uuid4()
+        created.append(did)
         async with AsyncSessionLocal() as db:
             db.add(User(id=uid, nickname="a", provider="mock", provider_user_id=str(uid)))
             await db.flush()
@@ -47,7 +50,7 @@ async def queue(monkeypatch):
                     generation_type="image",
                     status=status,
                     attempt_count=attempts,
-                    # Oldest first, so leftovers from other tests never run ahead of this job.
+                    # Oldest first, so jobs from other test files never run ahead of this one.
                     created_at=datetime(2020, 1, 1, tzinfo=UTC),
                     updated_at=datetime.now(UTC) - age,
                 )
@@ -68,6 +71,10 @@ async def queue(monkeypatch):
             return job.status, job.attempt_count, dream.image_status, costs
 
     yield add, state
+    # A job left pending would be picked up by the next run on the same database.
+    async with AsyncSessionLocal() as db:
+        await db.execute(delete(AiGenerationJob).where(AiGenerationJob.dream_id.in_(created)))
+        await db.commit()
     await engine.dispose()
 
 
