@@ -8,7 +8,9 @@ from sqlalchemy.orm import aliased
 
 from app.core.config import settings
 from app.core.errors import BadRequestError, ConflictError, NotFoundError
+from app.models.chat import ChatMessage, visible_messages
 from app.models.dream import Dream, DreamComment
+from app.models.group import GroupMember
 from app.models.safety import ContentModerationAction, ContentReport, UserBlock
 from app.models.user import User
 from app.schemas.safety import AdminModerationActionCreate, ReportCreate
@@ -25,6 +27,15 @@ async def create_report(
         payload.target_type,
         payload.target_id,
     )
+    if payload.target_type == "chat":
+        reported_user_id = await session.scalar(
+            select(ChatMessage.sender_id)
+            .join(GroupMember, GroupMember.group_id == ChatMessage.group_id)
+            .where(ChatMessage.id == payload.target_id, GroupMember.user_id == reporter_id,
+                   *visible_messages(reporter_id))
+        )
+        if reported_user_id is None:
+            raise NotFoundError()
     if reported_user_id == reporter_id:
         raise BadRequestError("Cannot report yourself")
 
@@ -82,7 +93,7 @@ async def _maybe_auto_hide(
     objectionable content out of circulation. The content is masked (not
     deleted), so it can be restored on review.
     """
-    if target_id is None or target_type not in ("dream", "comment"):
+    if target_id is None or target_type not in ("dream", "comment", "chat"):
         return
     threshold = settings.report_auto_hide_threshold
     if threshold <= 0:
@@ -97,7 +108,7 @@ async def _maybe_auto_hide(
     if (distinct_reporters or 0) < threshold:
         return
 
-    model = Dream if target_type == "dream" else DreamComment
+    model = {"dream": Dream, "comment": DreamComment, "chat": ChatMessage}[target_type]
     await session.execute(
         update(model)
         .where(model.id == target_id, model.hidden_at.is_(None))
@@ -276,6 +287,12 @@ async def apply_admin_moderation_action(
         await _set_hidden_at(session, Dream, target_id, None)
         target_type = "dream"
         report_status = "dismissed"
+    elif payload.action in ("hide_chat", "restore_chat"):
+        hidden = datetime.now(UTC) if payload.action == "hide_chat" else None
+        await _set_hidden_at(session, ChatMessage, target_id, hidden)
+        target_type = "chat"
+        if not hidden:
+            report_status = "dismissed"
     elif payload.action == "hide_comment":
         await _set_hidden_at(session, DreamComment, target_id, datetime.now(UTC))
         target_type = "comment"
@@ -352,7 +369,7 @@ def _require_report_or_target(
 
 async def _set_hidden_at(
     session: AsyncSession,
-    model: type[Dream] | type[DreamComment],
+    model: type[Dream] | type[DreamComment] | type[ChatMessage],
     target_id: UUID | None,
     hidden_at: datetime | None,
 ) -> None:

@@ -12,6 +12,8 @@ jest.mock('react-native-mmkv', () => {
 
       return {
         getString: key => store.get(key),
+        getNumber: key => store.get(key),
+        contains: key => store.has(key),
         set: (key, value) => store.set(key, value),
         remove: key => store.delete(key),
       };
@@ -64,3 +66,22 @@ jest.mock('react-native-reanimated', () => {
     withSpring: (value) => value,
   };
 });
+
+// Keep the app smoke test isolated from native stores, devices and external APIs.
+jest.mock('react-native-iap', () => ({
+  initConnection: jest.fn(async () => true),
+  endConnection: jest.fn(),
+  purchaseErrorListener: jest.fn(() => ({ remove: jest.fn() })),
+  purchaseUpdatedListener: jest.fn(() => ({ remove: jest.fn() })),
+  getAvailablePurchases: jest.fn(async () => []),
+  fetchProducts: jest.fn(async () => []),
+}));
+
+jest.mock('react-native-view-shot', () => ({ captureRef: jest.fn() }));
+jest.mock('react-native-image-picker', () => ({ launchImageLibrary: jest.fn() }));
+jest.mock('react-native-device-info', () => ({ getVersion: () => '1.0.0' }));
+jest.mock('sp-react-native-in-app-updates', () =>
+  jest.fn(() => ({
+    checkNeedsUpdate: jest.fn(async () => ({ shouldUpdate: false })),
+  })),
+);

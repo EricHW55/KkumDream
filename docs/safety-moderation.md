@@ -37,9 +37,12 @@
 | B→A 카드 전송 | `ForbiddenError`(차단 사실 노출) | 생성 성공, A 받은함에서 제외 + 푸시 없음 |
 | B의 댓글 | 거부 | 작성됨, A에게만 안 보임 + 푸시 없음 |
 | B의 링크 수령(claim) | 거부 | 수령됨, A에게 "수령됨" 푸시 없음 |
+| B의 꿈방 채팅 | - | 전송됨, A에게만 안 보이고 안 읽음 표시도 없음. A의 채팅은 B에게 계속 보임 |
+| 꿈방 프로필 | - | A는 B의 프로필을 열 수 없음. B는 A의 프로필을 계속 볼 수 있음 |
 
 구현: `app/services/safety_service.py` (`blocked_user_ids_for`), `app/services/dream_service.py`
-(`give_dream`, `create_dream_comment`, `claim_dream_via_token`의 `suppress_delivery`).
+(`give_dream`, `create_dream_comment`, `claim_dream_via_token`의 `suppress_delivery`),
+`app/models/chat.py` (`visible_messages`), `app/api/routes/profiles.py` (`member_profile`).
 
 ### 차단 해제 동작
 - 차단/해제는 `user_blocks` 행을 추가/삭제할 뿐 **콘텐츠를 삭제하지 않음**.

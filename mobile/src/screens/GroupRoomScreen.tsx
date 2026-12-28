@@ -1,3 +1,6 @@
+import { RoomChat } from '../components/RoomChat';
+import { RoomProfile } from '../components/RoomProfile';
+import { PullRefresh, refreshOptions } from '../components/PullRefresh';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
@@ -9,6 +12,7 @@ import {
   ChevronUp,
   Copy,
   Settings,
+  MessageCircle,
   Share2,
   UsersRound,
   X,
@@ -66,6 +70,8 @@ export function GroupRoomScreen({ navigation, route }: Props) {
   const sessionUserId = useSessionStore(state => state.userId);
   const dreamListRef = useRef<FlatList<Dream>>(null);
   const shouldScrollToLatestRef = useRef(false);
+  const preserveOnRefresh = useRef(false);
+  const wantsOlderRef = useRef(false);
   const lastLatestDreamIdRef = useRef<string | null>(null);
   const savedScrollOffsetRef = useRef(0);
   const pendingScrollRestoreOffsetRef = useRef<number | null>(null);
@@ -79,10 +85,9 @@ export function GroupRoomScreen({ navigation, route }: Props) {
   const upgradeResumeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
-  const [roomOverride, setRoomOverride] = useState<
-    ReturnType<typeof getCachedRooms>[number] | null
-  >(null);
   const [isSettingsVisible, setIsSettingsVisible] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [profileId, setProfileId] = useState<string | null>(null);
   const [isMembersVisible, setIsMembersVisible] = useState(false);
   const [roomNameDraft, setRoomNameDraft] = useState('');
   const [roomError, setRoomError] = useState<string | null>(null);
@@ -112,8 +117,7 @@ export function GroupRoomScreen({ navigation, route }: Props) {
     staleTime: 0,
     refetchOnMount: false,
   });
-  const cachedRoom = rooms.find(item => item.id === route.params.groupId);
-  const room = roomOverride ?? cachedRoom;
+  const room = rooms.find(item => item.id === route.params.groupId);
   const title = room?.name ?? route.params.groupName ?? '꿈방';
   const description =
     room?.description ??
@@ -121,6 +125,7 @@ export function GroupRoomScreen({ navigation, route }: Props) {
     '오늘 꿈카드 0개';
   const {
     data: dreamPages,
+    isFetching: fetchingDreams,
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
@@ -275,13 +280,28 @@ export function GroupRoomScreen({ navigation, route }: Props) {
       const offset = event.nativeEvent.contentOffset.y;
       savedScrollOffsetRef.current = offset;
       timelineScrollOffsetRef.current = offset;
-      if (offset <= 180 && hasNextPage && !isFetchingNextPage) {
+      // Negative offsets are the iOS pull-to-refresh gesture, not a page request.
+      wantsOlderRef.current = offset >= 0 && offset <= 180;
+      if (wantsOlderRef.current && hasNextPage && !fetchingDreams) {
+        wantsOlderRef.current = false;
         shouldScrollToLatestRef.current = false;
-        fetchNextPage().catch(() => undefined);
+        fetchNextPage({ cancelRefetch: false }).catch(() => undefined);
       }
     },
-    [fetchNextPage, hasNextPage, isFetchingNextPage],
+    [fetchNextPage, hasNextPage, fetchingDreams],
   );
+
+  // Reaching the top during another fetch emits no further scroll events there.
+  useEffect(() => {
+    if (!wantsOlderRef.current || !hasNextPage || fetchingDreams) {
+      return;
+    }
+    wantsOlderRef.current = false;
+    if (timelineScrollOffsetRef.current <= 180) {
+      shouldScrollToLatestRef.current = false;
+      fetchNextPage({ cancelRefetch: false }).catch(() => undefined);
+    }
+  }, [fetchNextPage, fetchingDreams, hasNextPage]);
 
   useEffect(() => {
     const dreamIds = new Set(visibleDreams.map(dream => dream.id));
@@ -441,6 +461,10 @@ export function GroupRoomScreen({ navigation, route }: Props) {
     }
 
     lastLatestDreamIdRef.current = latestVisibleDreamId;
+    if (preserveOnRefresh.current) {
+      preserveOnRefresh.current = false;
+      return;
+    }
     shouldScrollToLatestRef.current = true;
     scrollToLatestDream();
   }, [
@@ -455,6 +479,7 @@ export function GroupRoomScreen({ navigation, route }: Props) {
       let isCancelled = false;
       const shouldRestoreScroll =
         pendingScrollRestoreOffsetRef.current !== null;
+      preserveOnRefresh.current = false;
       setIsRoomContentHydrated(false);
       setIsRestoringRoomScroll(shouldRestoreScroll);
       setIsInviteCollapsed(true);
@@ -483,8 +508,8 @@ export function GroupRoomScreen({ navigation, route }: Props) {
       shouldScrollToLatestRef.current =
         !shouldRestoreScroll && cachedDreams.length > 0;
 
-      refetchRooms().catch(() => undefined);
-      refetchDreams()
+      refetchRooms({ cancelRefetch: false }).catch(() => undefined);
+      refetchDreams({ cancelRefetch: false })
         .then(result => {
           if (isCancelled) {
             return;
@@ -498,6 +523,8 @@ export function GroupRoomScreen({ navigation, route }: Props) {
 
       return () => {
         isCancelled = true;
+        setChatOpen(false);
+        setProfileId(null);
         setIsRoomContentHydrated(false);
         setIsRestoringRoomScroll(false);
         setIsInviteCollapsed(true);
@@ -544,7 +571,6 @@ export function GroupRoomScreen({ navigation, route }: Props) {
         token,
         sessionUserId,
       );
-      setRoomOverride(updatedRoom);
       queryClient.setQueryData<ReturnType<typeof getCachedRooms>>(
         roomsQueryKey,
         currentRooms =>
@@ -589,6 +615,11 @@ export function GroupRoomScreen({ navigation, route }: Props) {
     } finally {
       setIsLeavingRoom(false);
     }
+  };
+
+  const closeChat = () => {
+    setChatOpen(false);
+    refetchRooms({ cancelRefetch: false });
   };
 
   const copyInviteCode = () => {
@@ -659,6 +690,17 @@ export function GroupRoomScreen({ navigation, route }: Props) {
           <Text style={styles.subtitle}>{description}</Text>
         </View>
         <View style={styles.headerActions}>
+          {token && sessionUserId ? (
+            <Pressable
+              accessibilityLabel={room?.unreadCount ? '꿈방 대화, 새 메시지' : '꿈방 대화'}
+              accessibilityRole="button"
+              onPress={() => setChatOpen(true)}
+              style={styles.headerIconButton}
+            >
+              <MessageCircle color={colors.textPrimary} size={21} />
+              {room?.unreadCount ? <View style={styles.chatDot} /> : null}
+            </Pressable>
+          ) : null}
           <Pressable
             accessibilityLabel="멤버 보기"
             accessibilityRole="button"
@@ -688,8 +730,27 @@ export function GroupRoomScreen({ navigation, route }: Props) {
         </View>
       </View>
 
+      {chatOpen && token && sessionUserId ? (
+        <Modal statusBarTranslucent navigationBarTranslucent onRequestClose={closeChat}>
+          <RoomChat room={route.params.groupId} token={token} uid={sessionUserId} close={closeChat} />
+        </Modal>
+      ) : null}
       <View style={styles.timelineContainer}>
         <FlatList
+          refreshControl={
+            <PullRefresh
+              busy={isFetchingNextPage}
+              reload={() => {
+                preserveOnRefresh.current = true;
+                shouldScrollToLatestRef.current = false;
+                clearScrollRetryTimers();
+                return Promise.all([
+                refetchRooms(refreshOptions),
+                refetchDreams(refreshOptions),
+                ]);
+              }}
+            />
+          }
           ref={dreamListRef}
           data={visibleDreams}
           keyExtractor={item => item.id}
@@ -775,6 +836,7 @@ export function GroupRoomScreen({ navigation, route }: Props) {
                 members={members}
                 onLayout={handleDreamItemLayout}
                 onPress={openDreamDetail}
+                onProfile={setProfileId}
               />
             );
           }}
@@ -909,9 +971,14 @@ export function GroupRoomScreen({ navigation, route }: Props) {
       <Modal
         animationType="fade"
         transparent
-        visible={isMembersVisible}
-        onRequestClose={() => setIsMembersVisible(false)}
+        statusBarTranslucent
+        navigationBarTranslucent
+        visible={isMembersVisible || !!profileId}
+        onRequestClose={() => profileId ? setProfileId(null) : setIsMembersVisible(false)}
       >
+        {profileId ? (
+          <RoomProfile roomId={route.params.groupId} target={profileId} close={() => setProfileId(null)} />
+        ) : (
         <Pressable
           style={styles.modalBackdrop}
           onPress={() => setIsMembersVisible(false)}
@@ -939,7 +1006,7 @@ export function GroupRoomScreen({ navigation, route }: Props) {
             </View>
             <View style={styles.memberList}>
               {members.map(member => (
-                <View key={member.id} style={styles.memberItem}>
+                <Pressable key={member.id} accessibilityRole="button" onPress={() => setProfileId(member.id)} style={styles.memberItem}>
                   <ProfileAvatar
                     value={member.profileImageUrl}
                     name={member.name}
@@ -954,11 +1021,12 @@ export function GroupRoomScreen({ navigation, route }: Props) {
                       {member.role === 'owner' ? '방장' : '멤버'}
                     </Text>
                   </View>
-                </View>
+                </Pressable>
               ))}
             </View>
           </Pressable>
         </Pressable>
+        )}
       </Modal>
     </View>
   );
@@ -982,7 +1050,9 @@ const DreamMessage = memo(function DreamMessage({
   members,
   onLayout,
   onPress,
+  onProfile,
 }: {
+  onProfile: (id: string) => void;
   dateLabel: string | null;
   dream: Dream;
   index: number;
@@ -1021,9 +1091,13 @@ const DreamMessage = memo(function DreamMessage({
         </View>
       ) : null}
       <View style={[styles.messageRow, isMine && styles.myMessageRow]}>
-        {!isMine ? <Avatar member={sender} /> : null}
+        {!isMine ? (
+          <Pressable accessibilityRole="button" accessibilityLabel={senderName + ' 프로필'} hitSlop={4} onPress={() => onProfile(dream.giverId)}>
+            <Avatar member={sender} />
+          </Pressable>
+        ) : null}
         <View style={[styles.messageBody, isMine && styles.myMessageBody]}>
-          <Text style={[styles.senderName, isMine && styles.mySenderName]}>
+          <Text accessibilityRole="button" onPress={() => onProfile(dream.giverId)} style={[styles.senderName, isMine && styles.mySenderName]}>
             {senderName}
           </Text>
           <View
@@ -1252,8 +1326,8 @@ const styles = StyleSheet.create({
     ...handwritingFont('700'),
     fontSize: 12,
   },
+  chatDot: { position: 'absolute', top: 3, right: 4, width: 10, height: 10, borderRadius: 5, backgroundColor: colors.primary },
   headerActions: {
-    width: 96,
     flexDirection: 'row',
     justifyContent: 'flex-end',
     gap: 8,

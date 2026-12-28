@@ -31,6 +31,7 @@ class DreamRoomOut(ApiModel):
     title: str
     invite_code: str
     last_given_at: datetime | None
+    chat_unread: bool = False
     dream_count: int
     today_dream_count: int = 0
     member_ids: list[UUID]

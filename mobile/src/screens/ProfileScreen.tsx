@@ -1,3 +1,5 @@
+import { ShowcaseButton } from '../components/RoomProfile';
+import { PullRefresh, refreshOptions } from '../components/PullRefresh';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -230,7 +232,7 @@ export function ProfileScreen() {
     return PROFILE_AVATAR_PRESETS;
   }, [profileAvatarValue]);
 
-  const { data: blockedUsers = [] } = useQuery({
+  const { data: blockedUsers = [], refetch: reloadBlocks } = useQuery({
     queryKey: ['safety', 'blocks', token],
     queryFn: () => fetchBlockedUsers(token ?? ''),
     enabled: Boolean(token),
@@ -369,7 +371,7 @@ export function ProfileScreen() {
     }
     const ok = await confirm({
       title: '차단을 해제할까요?',
-      message: `${nickname}님의 차단을 해제하면 서로의 꿈카드와 댓글을 다시 볼 수 있어요.`,
+      message: `${nickname}님의 차단을 해제하면 이 사용자의 꿈카드, 댓글, 채팅, 프로필을 다시 볼 수 있어요.`,
       confirmText: '차단 해제',
     });
     if (!ok) {
@@ -631,6 +633,7 @@ export function ProfileScreen() {
   return (
     <Screen>
       <ScrollView
+        refreshControl={token ? <PullRefresh reload={() => reloadBlocks(refreshOptions)} /> : undefined}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[
@@ -673,6 +676,7 @@ export function ProfileScreen() {
             </Pressable>
           </View>
 
+          {token ? <ShowcaseButton /> : null}
           {statusText ? (
             <Text style={styles.statusText}>{statusText}</Text>
           ) : null}

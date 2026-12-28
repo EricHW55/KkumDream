@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     cors_origins: list[str] = ["*"]
     app_support_email: str = "yueric55@gmail.com"
 
+    chat_listen_url: str | None = None
     database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/kkumdream"
     auth_mock_user_id: str | None = None
     supabase_jwt_secret: str | None = None

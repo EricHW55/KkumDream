@@ -7,6 +7,7 @@ export type ApiDreamRoom = {
   inviteCode: string;
   lastGivenAt: string | null;
   dreamCount: number;
+  chatUnread?: boolean;
   todayDreamCount: number;
   memberIds: string[];
   members: {

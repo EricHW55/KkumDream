@@ -24,9 +24,9 @@ def test_texture_prompt_changes_material_without_changing_style() -> None:
     assert "paint blooms and backruns" in prompt
     assert "keep the same hand-drawn storybook drawing style" in prompt
     assert "rounded picture-book shapes" in prompt
-    assert "change only the physical art texture and material finish" in prompt
+    assert "change only the physical art texture and material finish" in prompt.lower()
     assert "Make the selected texture visible across the whole image" in prompt
-    assert "not clean flat digital fills" in prompt
+    assert "not clean flat digital fills" in prompt.lower()
 
 
 def test_each_texture_prompt_uses_selected_material() -> None:

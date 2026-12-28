@@ -1354,6 +1354,12 @@ def _build_moderation_admin_html() -> str:
           <button class="secondary" data-report-id="${report.id}" data-action="restore_dream">꿈카드 복구</button>
         `;
       }
+      if (report.targetType === "chat") {
+        return `
+          <button class="danger" data-report-id="${report.id}" data-action="hide_chat">메시지 숨김</button>
+          <button class="secondary" data-report-id="${report.id}" data-action="restore_chat">메시지 복구</button>
+        `;
+      }
       if (report.targetType === "comment") {
         return `
           <button class="danger" data-report-id="${report.id}" data-action="hide_comment">댓글 숨김</button>

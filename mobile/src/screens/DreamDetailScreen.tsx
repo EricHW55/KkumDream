@@ -1,3 +1,4 @@
+import { FavoriteButton } from '../components/Favorites';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -396,7 +397,7 @@ export function DreamDetailScreen({ route, navigation }: Props) {
       await blockUser(counterpartUserId, token);
       await queryClient.invalidateQueries({ queryKey: ['dreams'] });
       await queryClient.invalidateQueries({ queryKey: commentsQueryKey });
-      setSafetyStatus('차단했어요. 서로의 카드와 댓글이 숨겨져요.');
+      setSafetyStatus('차단했어요. 이제 이 사용자의 카드와 댓글이 보이지 않아요.');
     } catch (error) {
       setSafetyStatus(
         error instanceof Error ? error.message : '사용자를 차단하지 못했어요.',
@@ -412,7 +413,7 @@ export function DreamDetailScreen({ route, navigation }: Props) {
     const ok = await confirm({
       title: '사용자를 차단할까요?',
       message:
-        '차단하면 서로의 꿈카드와 댓글이 보이지 않고, 새 꿈카드를 주고받을 수 없어요.',
+        '차단하면 이 사용자의 꿈카드, 댓글, 채팅, 프로필이 나에게 보이지 않아요. 상대에게는 차단 사실을 알리지 않아요.',
       confirmText: '차단',
       tone: 'danger',
     });
@@ -450,8 +451,10 @@ export function DreamDetailScreen({ route, navigation }: Props) {
 
   useLayoutEffect(() => {
     navigation.setOptions({
-      headerRight: showSafetyMenu
-        ? () => (
+      headerRight: () => (
+          <View style={styles.headerActions}>
+            <FavoriteButton dream={dream} />
+            {showSafetyMenu ? (
             <Pressable
               accessibilityLabel="신고 및 차단 메뉴"
               accessibilityRole="button"
@@ -467,10 +470,11 @@ export function DreamDetailScreen({ route, navigation }: Props) {
             >
               <MoreVertical color={colors.textPrimary} size={22} />
             </Pressable>
-          )
-        : undefined,
+            ) : null}
+          </View>
+        ),
     });
-  }, [navigation, showSafetyMenu]);
+  }, [navigation, showSafetyMenu, dream]);
 
   const reportCommentContent = async (comment: DreamComment) => {
     if (!token) {
@@ -543,7 +547,7 @@ export function DreamDetailScreen({ route, navigation }: Props) {
     const ok = await confirm({
       title: '댓글 작성자를 차단할까요?',
       message:
-        '차단하면 서로의 꿈카드와 댓글이 보이지 않고, 새 꿈카드를 주고받을 수 없어요.',
+        '차단하면 이 사용자의 꿈카드, 댓글, 채팅, 프로필이 나에게 보이지 않아요. 상대에게는 차단 사실을 알리지 않아요.',
       confirmText: '차단',
       tone: 'danger',
     });
@@ -1107,6 +1111,7 @@ const styles = StyleSheet.create({
   cardSlot: {
     position: 'relative',
   },
+  headerActions: { flexDirection: 'row', alignItems: 'center' },
   headerMenuButton: {
     width: 36,
     height: 36,

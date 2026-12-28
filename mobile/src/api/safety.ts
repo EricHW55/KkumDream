@@ -1,6 +1,6 @@
 import { requestJson, requestVoid } from './httpClient';
 
-export type ReportTargetType = 'dream' | 'comment' | 'user' | 'room';
+export type ReportTargetType = 'dream' | 'comment' | 'chat' | 'user' | 'room';
 export type ReportReason =
   | 'inappropriate'
   | 'harassment'
