@@ -6,6 +6,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import and_, delete, func, or_, select
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import BadRequestError, ForbiddenError, NotFoundError
@@ -13,6 +14,7 @@ from app.models.chat import ChatMessage, ChatRead, visible_messages
 from app.models.dream import Dream, DreamGroup
 from app.models.group import Group, GroupMember
 from app.models.user import User
+from app.services.dream_service import _attach_group_ids_batch
 from app.services.safety_service import blocked_user_ids_for
 
 
@@ -59,7 +61,7 @@ async def create_room(session: AsyncSession, user_id: UUID, name: str) -> DreamR
     await session.flush()
     session.add(GroupMember(group_id=group.id, user_id=user_id, role="owner"))
     await session.commit()
-    return await _build_room(session, group, user_id)
+    return (await list_rooms(session, user_id, group.id))[0]
 
 
 async def join_room(session: AsyncSession, user_id: UUID, invite_code: str) -> DreamRoom:
@@ -85,7 +87,7 @@ async def join_room(session: AsyncSession, user_id: UUID, invite_code: str) -> D
             group.owner_id = user_id
         session.add(GroupMember(group_id=group.id, user_id=user_id, role=role))
         await session.commit()
-    return await _build_room(session, group, user_id)
+    return (await list_rooms(session, user_id, group.id))[0]
 
 
 async def leave_room(session: AsyncSession, user_id: UUID, room_id: str) -> None:
@@ -143,13 +145,17 @@ async def update_room(session: AsyncSession, user_id: UUID, room_id: str, name: 
     group.name = normalized_name
     await session.commit()
     await session.refresh(group)
-    return await _build_room(session, group, user_id)
+    return (await list_rooms(session, user_id, group.id))[0]
 
 
-async def list_rooms(session: AsyncSession, user_id: UUID) -> list[DreamRoom]:
+async def list_rooms(
+    session: AsyncSession, user_id: UUID, group_id: UUID | None = None
+) -> list[DreamRoom]:
     today_start, today_end = _today_bounds_utc()
     dream_activity_at = func.coalesce(Dream.given_at, Dream.created_at)
     my_rooms = select(GroupMember.group_id).where(GroupMember.user_id == user_id)
+    if group_id is not None:
+        my_rooms = my_rooms.where(GroupMember.group_id == group_id)
     unread = _has_unread_chat(user_id)
     stats_subquery = (
         select(
@@ -177,7 +183,7 @@ async def list_rooms(session: AsyncSession, user_id: UUID) -> list[DreamRoom]:
         .join(GroupMember, GroupMember.group_id == Group.id)
         .outerjoin(ChatRead, ChatRead.member_id == GroupMember.id)
         .outerjoin(stats_subquery, stats_subquery.c.group_id == Group.id)
-        .where(GroupMember.user_id == user_id)
+        .where(GroupMember.user_id == user_id, Group.id.in_(my_rooms))
         .order_by(stats_subquery.c.last_given_at.desc().nullslast(), Group.created_at.desc())
     )
     rows = (await session.execute(stmt)).all()
@@ -198,7 +204,7 @@ async def list_rooms(session: AsyncSession, user_id: UUID) -> list[DreamRoom]:
                   Dream.created_at.desc(), Dream.id.desc())
     )
     latest = {gid: did for gid, did, _ in await session.execute(
-        activity.distinct(DreamGroup.group_id)
+        activity.ext(distinct_on(DreamGroup.group_id))
     )}
     today: dict[UUID, dict[UUID, None]] = {gid: {} for gid in ids}
     for gid, _, giver in await session.execute(activity.where(
@@ -224,8 +230,6 @@ async def list_room_dreams(
     limit: int,
     before: str | None = None,
 ) -> RoomDreamPage:
-    from app.services.dream_service import _attach_group_ids_batch
-
     group_id = _parse_room_id(room_id)
     await _require_group_member(session, group_id, user_id)
     blocked_ids = await blocked_user_ids_for(session, user_id)
@@ -284,113 +288,6 @@ def _has_unread_chat(user_id: UUID):
     )
 
 
-async def _build_room(
-    session: AsyncSession,
-    group: Group,
-    user_id: UUID,
-    last_given_at: datetime | None = None,
-    dream_count: int | None = None,
-    today_dream_count: int | None = None,
-) -> DreamRoom:
-    today_start, today_end = _today_bounds_utc()
-    dream_activity_at = func.coalesce(Dream.given_at, Dream.created_at)
-    if dream_count is None:
-        dream_count = await session.scalar(
-            select(func.count(Dream.id))
-            .join(DreamGroup, DreamGroup.dream_id == Dream.id)
-            .where(DreamGroup.group_id == group.id, Dream.status != "draft")
-        )
-    if today_dream_count is None:
-        today_dream_count = await session.scalar(
-            select(func.count(Dream.id))
-            .join(DreamGroup, DreamGroup.dream_id == Dream.id)
-            .where(
-                DreamGroup.group_id == group.id,
-                Dream.status != "draft",
-                dream_activity_at >= today_start,
-                dream_activity_at < today_end,
-            )
-        )
-    latest_dream_id = await session.scalar(
-        select(Dream.id)
-        .join(DreamGroup, DreamGroup.dream_id == Dream.id)
-        .where(DreamGroup.group_id == group.id, Dream.status != "draft")
-        .order_by(Dream.given_at.desc().nullslast(), Dream.created_at.desc())
-        .limit(1)
-    )
-    today_giver_ids = await _list_today_giver_ids(session, group.id)
-    member_rows = (
-        await session.execute(
-            select(GroupMember.user_id, GroupMember.role, User.nickname, User.profile_image_url)
-            .join(User, User.id == GroupMember.user_id)
-            .where(GroupMember.group_id == group.id)
-            .order_by(GroupMember.joined_at.asc())
-        )
-    ).all()
-    members = [
-        RoomMember(
-            id=member_user_id,
-            nickname=nickname,
-            profile_image_url=profile_image_url,
-            role=role,
-        )
-        for member_user_id, role, nickname, profile_image_url in member_rows
-    ]
-    member_ids = [member.id for member in members]
-    if not member_ids:
-        member_ids = list(
-            (
-                await session.scalars(
-                    select(GroupMember.user_id)
-                    .where(GroupMember.group_id == group.id)
-                    .order_by(GroupMember.joined_at.asc())
-                )
-            ).all()
-        )
-        members = [
-            RoomMember(id=member_id, nickname="꿈친구", profile_image_url=None, role="member")
-            for member_id in member_ids
-        ]
-    chat_unread = await session.scalar(
-        select(_has_unread_chat(user_id))
-        .select_from(GroupMember)
-        .outerjoin(ChatRead, ChatRead.member_id == GroupMember.id)
-        .where(GroupMember.group_id == group.id, GroupMember.user_id == user_id)
-    )
-    return DreamRoom(
-        room_id=f"g:{group.id}",
-        title=group.name,
-        invite_code=group.invite_code,
-        last_given_at=last_given_at,
-        dream_count=dream_count or 0,
-        today_dream_count=today_dream_count or 0,
-        member_ids=member_ids,
-        members=members,
-        latest_dream_id=latest_dream_id,
-        today_giver_ids=today_giver_ids,
-        chat_unread=bool(chat_unread),
-    )
-
-
-async def _list_today_giver_ids(session: AsyncSession, group_id: UUID) -> list[UUID]:
-    start, end = _today_bounds_utc()
-    dream_activity_at = func.coalesce(Dream.given_at, Dream.created_at)
-    rows = (
-        await session.scalars(
-            select(Dream.giver_id)
-            .join(DreamGroup, DreamGroup.dream_id == Dream.id)
-            .where(
-                DreamGroup.group_id == group_id,
-                Dream.status != "draft",
-                dream_activity_at >= start,
-                dream_activity_at < end,
-            )
-            .order_by(Dream.given_at.desc().nullslast(), Dream.created_at.desc())
-        )
-    ).all()
-    return list(dict.fromkeys(rows))
-
-
 def _today_bounds_utc() -> tuple[datetime, datetime]:
     timezone = ZoneInfo("Asia/Seoul")
     today = datetime.now(timezone).date()
@@ -399,13 +296,13 @@ def _today_bounds_utc() -> tuple[datetime, datetime]:
 
 
 async def _require_group_member(session: AsyncSession, group_id: UUID, user_id: UUID) -> None:
-    member = await session.scalar(
-        select(GroupMember).where(
+    member_id = await session.scalar(
+        select(GroupMember.id).where(
             GroupMember.group_id == group_id,
             GroupMember.user_id == user_id,
-        ).with_for_update(read=True)
+        )
     )
-    if member is None:
+    if member_id is None:
         raise ForbiddenError("You are not a member of this room")
 
 

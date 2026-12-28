@@ -10,10 +10,12 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
     func,
+    select,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
+from app.models.safety import UserBlock
 
 
 class ChatMessage(Base):
@@ -44,10 +46,6 @@ class ChatRead(Base):
 
 
 def visible_messages(uid: UUID):
-    from sqlalchemy import select
-
-    from app.models.safety import UserBlock
-
     # One-directional (shadow block): the blocked person must not notice.
     return (
         ChatMessage.hidden_at.is_(None),
