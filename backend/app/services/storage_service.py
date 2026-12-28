@@ -49,20 +49,23 @@ async def delete_profile_image(image_url: str | None, keep_url: str | None = Non
 
 
 async def store_front_preview(
-    dream_id: UUID, version: int, image_bytes: bytes, content_hash: str | None = None
+    dream_id: UUID,
+    version: int,
+    image_bytes: bytes,
+    content_hash: str | None = None,
+    prune_old_versions: bool = False,
 ) -> str:
     # The client uploads a flattened PNG of the card front (with a transparent
     # margin so the baked shadow is preserved). Transcode to alpha-aware WebP at
-    # list resolution and store under a versioned, immutable key so the CDN can
-    # cache it forever while a version bump produces a fresh URL.
+    # list resolution and store it under a versioned key.
     preview_bytes = await asyncio.to_thread(_to_webp, image_bytes, 800, 88, True)
     key = f"dreams/{dream_id}/front-preview-v{version}.webp"
     await asyncio.to_thread(_upload, key, preview_bytes)
-    # Best-effort: now that this dream's current preview is stored, drop any
-    # older versioned previews for the same dream so a FRONT_PREVIEW_VERSION
-    # bump doesn't leave orphaned files accumulating in R2. Each card cleans up
-    # its own stale previews the moment it is re-baked — no batch job needed.
-    await asyncio.to_thread(_delete_other_front_previews, dream_id, key)
+    # Best-effort: after a version bump, drop this dream's older previews so they
+    # don't pile up in R2. Same-version re-bakes overwrite the key, so they skip
+    # the extra list request.
+    if prune_old_versions:
+        await asyncio.to_thread(_delete_other_front_previews, dream_id, key)
     # The object is served with an immutable, year-long cache, and a re-bake
     # overwrites the same versioned key — so append the content hash as a cache
     # key. When the card's data changes the hash changes, yielding a fresh URL

@@ -227,15 +227,7 @@ export function DreamDetailScreen({ route, navigation }: Props) {
       previewAttemptedRef.current = true;
       setIsGeneratingPreview(false);
       mergeDreamUpdate(updated);
-      applyDreamPreviewToCaches(
-        updated.id,
-        {
-          frontPreviewUrl: updated.frontPreviewUrl ?? null,
-          frontPreviewVersion: updated.frontPreviewVersion ?? null,
-          frontPreviewHash: updated.frontPreviewHash ?? null,
-        },
-        sessionUserId,
-      );
+      applyDreamPreviewToCaches(updated, sessionUserId);
     },
     [mergeDreamUpdate, sessionUserId],
   );

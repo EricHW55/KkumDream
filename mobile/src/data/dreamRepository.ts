@@ -17,13 +17,11 @@ import { LOCAL_MOCK_USER_ID } from './currentUser';
 import { getCacheUpdatedAt, hasCache, readCache, writeCache } from './cache';
 
 const DREAM_LIST_CACHE_LIMIT = 60;
-const ALL_DREAM_CACHE_LIMIT = 120;
 
 const CACHE_KEYS = {
   rooms: (userId?: string | null) => scopedKey(userId, 'rooms'),
   inbox: (userId?: string | null) => scopedKey(userId, 'dreams:inbox'),
   outbox: (userId?: string | null) => scopedKey(userId, 'dreams:outbox'),
-  allDreams: (userId?: string | null) => scopedKey(userId, 'dreams:all'),
   roomDreams: (roomId: string, userId?: string | null) =>
     scopedKey(userId, `rooms:${roomId}:dreams`),
 };
@@ -103,10 +101,9 @@ export function getInboxCacheUpdatedAt(userId?: string | null) {
 
 export async function loadInbox(token?: string | null, userId?: string | null) {
   const dreams = await fetchInbox(token);
-  writeDreamCaches(
+  writeCache(
     CACHE_KEYS.inbox(userId),
     limitDreamCache(dreams, DREAM_LIST_CACHE_LIMIT),
-    userId,
   );
   return dreams;
 }
@@ -125,10 +122,9 @@ export function getOutboxCacheUpdatedAt(userId?: string | null) {
 
 export async function loadOutbox(token?: string | null, userId?: string | null) {
   const dreams = await fetchOutbox(token);
-  writeDreamCaches(
+  writeCache(
     CACHE_KEYS.outbox(userId),
     limitDreamCache(dreams, DREAM_LIST_CACHE_LIMIT),
-    userId,
   );
   return dreams;
 }
@@ -172,64 +168,26 @@ export async function loadRoomDreamPage(
   return page;
 }
 
-export type DreamFrontPreviewFields = Pick<
-  Dream,
-  'frontPreviewUrl' | 'frontPreviewVersion' | 'frontPreviewHash'
->;
-
-// Persist a freshly generated front preview into every cache that may hold the
-// card, so the lightweight image feed survives app restarts without another
-// round trip. The backend is the source of truth; this just mirrors it locally.
+// Persist a freshly generated front preview into the list caches, so the
+// lightweight image feed survives app restarts without another round trip. The backend is the source of truth; this just mirrors it locally.
 export function applyDreamPreviewToCaches(
-  dreamId: string,
-  preview: DreamFrontPreviewFields,
+  { id, frontPreviewUrl, frontPreviewVersion, frontPreviewHash }: Dream,
   userId?: string | null,
 ) {
-  const keys = [
-    CACHE_KEYS.inbox(userId),
-    CACHE_KEYS.outbox(userId),
-    CACHE_KEYS.allDreams(userId),
-  ];
+  const keys = [CACHE_KEYS.inbox(userId), CACHE_KEYS.outbox(userId)];
   keys.forEach(key => {
     const dreams = readCache<Dream[]>(key);
-    if (!dreams) {
-      return;
-    }
-    let changed = false;
-    const next = dreams.map(dream => {
-      if (dream.id !== dreamId) {
-        return dream;
-      }
-      changed = true;
-      return { ...dream, ...preview };
-    });
-    if (changed) {
-      writeCache(key, next);
+    if (dreams?.some(dream => dream.id === id)) {
+      writeCache(
+        key,
+        dreams.map(dream =>
+          dream.id === id
+            ? { ...dream, frontPreviewUrl, frontPreviewVersion, frontPreviewHash }
+            : dream,
+        ),
+      );
     }
   });
-}
-
-export function getCachedDream(dreamId: string, userId?: string | null) {
-  const cachedDreams = readCache<Dream[]>(CACHE_KEYS.allDreams(userId)) ?? [];
-  return (
-    cachedDreams.find(dream => dream.id === dreamId) ??
-    (userId ? null : mockDreams.find(dream => dream.id === dreamId) ?? null)
-  );
-}
-
-function writeDreamCaches(key: string, dreams: Dream[], userId?: string | null) {
-  writeCache(key, dreams);
-  updateAllDreamCache(dreams, userId);
-}
-
-function updateAllDreamCache(dreams: Dream[], userId?: string | null) {
-  const cachedDreams = readCache<Dream[]>(CACHE_KEYS.allDreams(userId)) ?? [];
-  const merged = new Map(cachedDreams.map(dream => [dream.id, dream]));
-  dreams.forEach(dream => merged.set(dream.id, dream));
-  writeCache(
-    CACHE_KEYS.allDreams(userId),
-    limitDreamCache(Array.from(merged.values()), ALL_DREAM_CACHE_LIMIT),
-  );
 }
 
 function writeRoomDreamPageCache(
@@ -246,7 +204,6 @@ function writeRoomDreamPageCache(
     dreams: mergedDreams,
     nextCursor: page.nextCursor,
   } satisfies CachedRoomDreamPage);
-  updateAllDreamCache(mergedDreams, userId);
 }
 
 function normalizeRoomDreamPage(page: ApiRoomDreamPage): CachedRoomDreamPage {
