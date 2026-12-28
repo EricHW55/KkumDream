@@ -52,16 +52,14 @@ import {
   CARD_COLOR_THEMES,
   CARD_FRAME_OPTIONS,
 } from './src/theme/dreamDesigns';
-import {
-  nanumDahaengWeightFonts,
-  nanumHandwritingFonts,
-} from './src/theme/fonts';
+import { nanumHandwritingFonts } from './src/theme/fonts';
+import { handwritingFont } from './src/theme/typography';
 
 const queryClient = new QueryClient();
 const PRELOAD_FONT_FAMILIES = Array.from(
   new Set([
     ...Object.values(nanumHandwritingFonts),
-    ...Object.values(nanumDahaengWeightFonts),
+    handwritingFont('700').fontFamily,
   ]),
 );
 

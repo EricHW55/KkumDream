@@ -1,4 +1,4 @@
-"""Post-process baked fonts: fix corrupted glyphs and pin vertical metrics.
+"""RETIRED with bake_bold.py: post-process baked fonts: fix corrupted glyphs and pin vertical metrics.
 
 1. changeWeight occasionally blows a few glyphs' coordinates out to infinity.
    Replace any glyph with an absurd bounding box with the Regular outline.
@@ -15,6 +15,7 @@ from fontTools.ttLib import TTFont
 from fontTools.pens.boundsPen import BoundsPen
 
 FONTS = os.path.join(os.path.dirname(__file__), "..", "..", "src", "assets", "fonts")
+BACKUP = os.path.join(os.path.dirname(__file__), "previous-ios-weights")
 ref = TTFont(os.path.join(FONTS, "NanumDaHaengCe.ttf"))
 rh, rhh, ro = ref["head"], ref["hhea"], ref["OS/2"]
 refglyf, refhmtx = ref["glyf"], ref["hmtx"]
@@ -34,7 +35,7 @@ for name in (
     "NanumDaHaengCeExtraBold",
     "NanumDaHaengCeHeavy",
 ):
-    p = os.path.join(FONTS, name + ".ttf")
+    p = os.path.join(BACKUP, name + ".ttf")
     f = TTFont(p)
     gs = f.getGlyphSet()
     glyf, hmtx = f["glyf"], f["hmtx"]
