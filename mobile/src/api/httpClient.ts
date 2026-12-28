@@ -1,6 +1,7 @@
 import { API_BASE_URL } from '../config/env';
 
 type RequestOptions = RequestInit & {
+  timeoutMs?: number;
   token?: string | null;
 };
 
@@ -31,19 +32,29 @@ export async function requestVoid(
   await sendRequest(path, options);
 }
 
-async function sendRequest(path: string, options: RequestOptions): Promise<Response> {
+async function sendRequest(
+  path: string,
+  options: RequestOptions,
+): Promise<Response> {
+  const { token, timeoutMs, ...init } = options;
   const headers = new Headers(options.headers);
   headers.set('Accept', 'application/json');
   if (!(options.body instanceof FormData)) {
     headers.set('Content-Type', 'application/json');
   }
-  if (options.token) {
-    headers.set('Authorization', `Bearer ${options.token}`);
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`);
   }
 
+  const controller = new AbortController();
+  const timeout = timeoutMs ?? (!options.method ? 20000 : 0);
+  const timer = timeout ? setTimeout(() => controller.abort(), timeout) : null;
   const response = await fetch(`${API_BASE_URL}${path}`, {
-    ...options,
+    ...init,
+    signal: init.signal ?? controller.signal,
     headers,
+  }).finally(() => {
+    if (timer) clearTimeout(timer);
   });
 
   if (!response.ok) {

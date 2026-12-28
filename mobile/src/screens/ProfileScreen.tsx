@@ -1,3 +1,5 @@
+import { ShowcaseButton } from '../components/RoomProfile';
+import { PullRefresh, refreshOptions } from '../components/PullRefresh';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -230,7 +232,7 @@ export function ProfileScreen() {
     return PROFILE_AVATAR_PRESETS;
   }, [profileAvatarValue]);
 
-  const { data: blockedUsers = [] } = useQuery({
+  const { data: blockedUsers = [], refetch: reloadBlocks } = useQuery({
     queryKey: ['safety', 'blocks', token],
     queryFn: () => fetchBlockedUsers(token ?? ''),
     enabled: Boolean(token),
@@ -631,6 +633,7 @@ export function ProfileScreen() {
   return (
     <Screen>
       <ScrollView
+        refreshControl={token ? <PullRefresh reload={() => reloadBlocks(refreshOptions)} /> : undefined}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[
@@ -673,6 +676,7 @@ export function ProfileScreen() {
             </Pressable>
           </View>
 
+          {token ? <ShowcaseButton /> : null}
           {statusText ? (
             <Text style={styles.statusText}>{statusText}</Text>
           ) : null}

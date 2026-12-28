@@ -1,3 +1,4 @@
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -66,6 +67,8 @@ async def test_give_dream_allows_friend_share_to_multiple_sender_rooms(monkeypat
     async def fake_send_dream_given_push(*_args, **_kwargs):
         return None
 
+    monkeypatch.setattr(dream_service, "is_blocked_between", AsyncMock(return_value=False))
+    monkeypatch.setattr(dream_service, "_snapshot_user_name", AsyncMock(return_value="친구"))
     monkeypatch.setattr(dream_service, "_get_dream", fake_get_dream)
     monkeypatch.setattr(
         dream_service,

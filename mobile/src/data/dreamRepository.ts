@@ -38,14 +38,10 @@ export function getCachedRooms(userId?: string | null) {
 }
 
 export async function loadRooms(token?: string | null, userId?: string | null) {
-  try {
-    const apiRooms = await fetchRooms(token);
-    const rooms = apiRooms.map(toGroupRoom);
-    writeCache(CACHE_KEYS.rooms(userId), rooms);
-    return rooms;
-  } catch {
-    return getCachedRooms(userId);
-  }
+  const apiRooms = await fetchRooms(token);
+  const rooms = apiRooms.map(toGroupRoom);
+  writeCache(CACHE_KEYS.rooms(userId), rooms);
+  return rooms;
 }
 
 export async function createGroupRoom(
@@ -106,17 +102,13 @@ export function getInboxCacheUpdatedAt(userId?: string | null) {
 }
 
 export async function loadInbox(token?: string | null, userId?: string | null) {
-  try {
-    const dreams = await fetchInbox(token);
-    writeDreamCaches(
-      CACHE_KEYS.inbox(userId),
-      limitDreamCache(dreams, DREAM_LIST_CACHE_LIMIT),
-      userId,
-    );
-    return dreams;
-  } catch {
-    return getCachedInbox(userId);
-  }
+  const dreams = await fetchInbox(token);
+  writeDreamCaches(
+    CACHE_KEYS.inbox(userId),
+    limitDreamCache(dreams, DREAM_LIST_CACHE_LIMIT),
+    userId,
+  );
+  return dreams;
 }
 
 export function getCachedOutbox(userId?: string | null) {
@@ -132,17 +124,13 @@ export function getOutboxCacheUpdatedAt(userId?: string | null) {
 }
 
 export async function loadOutbox(token?: string | null, userId?: string | null) {
-  try {
-    const dreams = await fetchOutbox(token);
-    writeDreamCaches(
-      CACHE_KEYS.outbox(userId),
-      limitDreamCache(dreams, DREAM_LIST_CACHE_LIMIT),
-      userId,
-    );
-    return dreams;
-  } catch {
-    return getCachedOutbox(userId);
-  }
+  const dreams = await fetchOutbox(token);
+  writeDreamCaches(
+    CACHE_KEYS.outbox(userId),
+    limitDreamCache(dreams, DREAM_LIST_CACHE_LIMIT),
+    userId,
+  );
+  return dreams;
 }
 
 export function getCachedRoomDreams(roomId: string, userId?: string | null) {
@@ -177,15 +165,11 @@ export async function loadRoomDreamPage(
   userId?: string | null,
   cursor?: string | null,
 ) {
-  try {
-    const page = normalizeRoomDreamPage(
-      await fetchRoomDreams(roomId, token, 20, cursor),
-    );
-    writeRoomDreamPageCache(roomId, page, userId, cursor ?? null);
-    return page;
-  } catch {
-    return cursor ? { dreams: [], nextCursor: null } : getCachedRoomDreamPage(roomId, userId);
-  }
+  const page = normalizeRoomDreamPage(
+    await fetchRoomDreams(roomId, token, 20, cursor),
+  );
+  writeRoomDreamPageCache(roomId, page, userId, cursor ?? null);
+  return page;
 }
 
 export type DreamFrontPreviewFields = Pick<
@@ -311,7 +295,7 @@ function toGroupRoom(room: ApiDreamRoom): GroupRoom {
     inviteCode: room.inviteCode,
     lastActivityLabel: room.lastGivenAt ? formatActivityLabel(room.lastGivenAt) : '',
     todayDreamCount: room.todayDreamCount ?? 0,
-    unreadCount: 0,
+    unreadCount: room.chatUnread ? 1 : 0,
     memberIds: room.memberIds,
     members,
     latestDreamId: room.latestDreamId ?? null,

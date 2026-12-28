@@ -1,3 +1,4 @@
+import { PullRefresh, refreshOptions } from '../components/PullRefresh';
 import { useCallback, useState } from 'react';
 import {
   Clipboard,
@@ -72,12 +73,12 @@ export function HomeScreen() {
       queryFn: () => loadRooms(token, sessionUserId),
       initialData: () => getCachedRooms(sessionUserId),
       staleTime: 0,
-      refetchOnMount: 'always',
+      refetchOnMount: false,
     });
 
   useFocusEffect(
     useCallback(() => {
-      refetchRooms().catch(() => undefined);
+      refetchRooms({ cancelRefetch: false }).catch(() => undefined);
     }, [refetchRooms]),
   );
 
@@ -241,6 +242,7 @@ export function HomeScreen() {
 
       <FlatList
         data={rooms}
+        refreshControl={<PullRefresh reload={() => refetchRooms(refreshOptions)} />}
         keyExtractor={item => item.id}
         showsVerticalScrollIndicator={false}
         style={styles.roomList}
@@ -544,6 +546,7 @@ function GroupRoomItem({
           <Text style={styles.roomName}>{room.name}</Text>
           <Text style={styles.roomMeta} numberOfLines={1}>
             {room.lastActivityLabel ? `${room.lastActivityLabel} · ` : ''}
+            {room.unreadCount ? '새 대화 · ' : ''}
             {room.description}
           </Text>
         </View>

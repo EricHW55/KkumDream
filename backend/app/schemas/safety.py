@@ -6,7 +6,7 @@ from pydantic import Field, model_validator
 
 from app.schemas.base import ApiModel
 
-ReportTargetType = Literal["dream", "comment", "user", "room"]
+ReportTargetType = Literal["dream", "comment", "user", "room", "chat"]
 ReportReason = Literal[
     "inappropriate",
     "harassment",
@@ -101,6 +101,8 @@ AdminModerationActionType = Literal[
     "dismiss_report",
     "hide_dream",
     "restore_dream",
+    "hide_chat",
+    "restore_chat",
     "hide_comment",
     "restore_comment",
     "suspend_user",

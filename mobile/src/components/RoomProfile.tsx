@@ -1,0 +1,393 @@
+import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  FlatList,
+  Image,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { requestJson } from '../api/httpClient';
+import { useSessionStore } from '../store/sessionStore';
+import { colors } from '../theme/colors';
+import { CARD_COLOR_THEMES } from '../theme/dreamDesigns';
+import type { DreamDesign } from '../types/dream';
+import { DreamCardFrame, DREAM_CARD_ASPECT_RATIO } from './DreamCardFrame';
+import { useCollection } from './Favorites';
+import { PassBadge } from './PassBadge';
+import { fitText } from '../utils/fitText';
+import { KeyboardPage } from './KeyboardPage';
+import { ProfileAvatar } from './ProfileAvatar';
+
+type CardFront = {
+  id: string;
+  title: string | null;
+  imageUrl: string | null;
+  thumbnailUrl: string | null;
+  design: DreamDesign;
+};
+type Profile = {
+  nickname: string;
+  profileImageUrl: string | null;
+  bio: string;
+  hasPass: boolean;
+  cards: CardFront[];
+};
+type Props = { roomId?: string; target?: string; close: () => void };
+
+export function ShowcaseButton() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Pressable
+        accessibilityRole="button"
+        style={styles.action}
+        onPress={() => setOpen(true)}
+      >
+        <Text style={styles.label}>한 줄 소개 · 대표 꿈카드 관리</Text>
+      </Pressable>
+      {open ? (
+        <Modal
+          statusBarTranslucent
+          navigationBarTranslucent
+          onRequestClose={() => setOpen(false)}
+        >
+          <RoomProfile close={() => setOpen(false)} />
+        </Modal>
+      ) : null}
+    </>
+  );
+}
+
+export function RoomProfile({ roomId, target, close }: Props) {
+  const token = useSessionStore(s => s.token);
+  const uid = useSessionStore(s => s.userId);
+  const insets = useSafeAreaInsets();
+  const profile = useQuery({
+    queryKey: ['roomProfile', uid, roomId, target],
+    queryFn: () =>
+      requestJson<Profile>(
+        roomId
+          ? '/rooms/' + encodeURIComponent(roomId) + '/profiles/' + target
+          : '/profiles/me',
+        { token },
+      ),
+    retry: false,
+    gcTime: 0,
+  });
+  return (
+    <KeyboardPage>
+      <View
+        style={[
+          styles.page,
+          { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12 },
+        ]}
+      >
+        <View style={styles.row}>
+          <Text style={styles.heading}>
+            {roomId ? '꿈방 프로필' : '내 꿈방 프로필'}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            style={styles.close}
+            onPress={close}
+          >
+            <Text style={styles.label}>닫기</Text>
+          </Pressable>
+        </View>
+        {profile.isError ? (
+          <Pressable style={styles.action} onPress={() => profile.refetch()}>
+            <Text style={styles.label}>프로필을 볼 수 없어요. 다시 시도</Text>
+          </Pressable>
+        ) : !profile.data ? (
+          <ActivityIndicator color={colors.primary} />
+        ) : roomId ? (
+          <PublicProfile profile={profile.data} />
+        ) : (
+          <Editor profile={profile.data} close={close} />
+        )}
+      </View>
+    </KeyboardPage>
+  );
+}
+
+function PublicProfile({ profile }: { profile: Profile }) {
+  const [selected, setSelected] = useState<CardFront | null>(null);
+  const { width } = useWindowDimensions();
+  const size = Math.min(296, width - 64);
+  return (
+    <ScrollView contentContainerStyle={styles.stack}>
+      <ProfileAvatar
+        value={profile.profileImageUrl}
+        name={profile.nickname}
+        size={72}
+      />
+      <View style={styles.row}>
+        <Text style={styles.heading}>{fitText(profile.nickname)}</Text>
+        {profile.hasPass ? <PassBadge compact /> : null}
+      </View>
+      {profile.bio ? (
+        <Text style={styles.body}>{fitText(profile.bio)}</Text>
+      ) : null}
+      <Text style={styles.label}>대표 꿈카드</Text>
+      {!profile.cards.length ? (
+        <Text style={styles.body}>아직 전시한 꿈카드가 없어요.</Text>
+      ) : null}
+      <View style={styles.row}>
+        {profile.cards.map(card => (
+          <Pressable
+            key={card.id}
+            accessibilityRole="button"
+            accessibilityLabel={(card.title || '꿈카드') + ' 크게 보기'}
+            accessibilityState={{ selected: selected === card }}
+            onPress={() => setSelected(selected === card ? null : card)}
+          >
+            <Front card={card} width={Math.min(116, (width - 80) / 3)} />
+          </Pressable>
+        ))}
+      </View>
+      {selected ? (
+        <>
+          <Front card={selected} width={size} large />
+          {selected.title ? (
+            <Text style={styles.label}>{fitText(selected.title)}</Text>
+          ) : null}
+        </>
+      ) : null}
+    </ScrollView>
+  );
+}
+
+function Front({
+  card,
+  width,
+  large,
+}: {
+  card: CardFront;
+  width: number;
+  large?: boolean;
+}) {
+  const theme = CARD_COLOR_THEMES[card.design.cardColor];
+  const uri = large
+    ? card.imageUrl ?? card.thumbnailUrl
+    : card.thumbnailUrl ?? card.imageUrl;
+  return (
+    <DreamCardFrame
+      lite
+      compact
+      frame={card.design.cardFrame}
+      style={{ width }}
+      height={Math.round(width / DREAM_CARD_ASPECT_RATIO)}
+      backgroundColor={theme.card}
+      textureColor={theme.image}
+      borderColor={theme.line}
+    >
+      {uri ? (
+        <Image
+          style={styles.image}
+          resizeMode={large ? 'contain' : 'cover'}
+          source={{ uri }}
+        />
+      ) : null}
+      <Text numberOfLines={2} style={{ color: theme.text }}>
+        {card.title || '꿈카드'}
+      </Text>
+    </DreamCardFrame>
+  );
+}
+
+function Editor({ profile, close }: { profile: Profile; close: () => void }) {
+  const token = useSessionStore(s => s.token);
+  const [bio, setBio] = useState(profile.bio);
+  const [ids, setIds] = useState(profile.cards.map(card => card.id));
+  const [saving, setSaving] = useState(false);
+  const choices = useCollection('showcase', true);
+  const cards = choices.data?.pages.flat() ?? [];
+  function toggle(id: string) {
+    if (ids.includes(id)) setIds(ids.filter(x => x !== id));
+    else if (ids.length < 3) setIds([...ids, id]);
+    else
+      Alert.alert(
+        '최대 3장까지 전시할 수 있어요',
+        '선택한 카드를 한 장 해제해 주세요.',
+      );
+  }
+  async function save() {
+    setSaving(true);
+    try {
+      await requestJson('/profiles/me', {
+        method: 'PUT',
+        token,
+        timeoutMs: 15000,
+        body: JSON.stringify({ bio, dreamIds: ids }),
+      });
+      close();
+    } catch {
+      Alert.alert(
+        '저장하지 못했어요',
+        '연결과 선택한 카드의 공개 가능 여부를 확인해 주세요.',
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <>
+      <FlatList
+        keyboardShouldPersistTaps="handled"
+        data={cards}
+        keyExtractor={item => item.id}
+        ListHeaderComponent={
+          <View style={styles.form}>
+            <Text style={styles.body}>
+              같은 꿈방 멤버에게 한 줄 소개와 선택한 카드의 그림, 공개 제목이
+              보여요. 편지와 받는 사람 정보는 제외돼요.
+            </Text>
+            <TextInput
+              editable={!saving}
+              style={styles.input}
+              value={bio}
+              accessibilityLabel="한 줄 소개"
+              placeholder="한 줄 소개 (60자)"
+              maxLength={60}
+              onChangeText={setBio}
+            />
+            <Text style={styles.label}>대표 꿈카드 {ids.length} / 3</Text>
+            {ids.map(id => (
+              <Pressable
+                key={id}
+                accessibilityRole="button"
+                style={styles.action}
+                onPress={() => toggle(id)}
+              >
+                <Text style={styles.label}>
+                  {cards.find(c => c.id === id)?.title ||
+                    profile.cards.find(c => c.id === id)?.title ||
+                    '꿈카드'}{' '}
+                  · 해제
+                </Text>
+              </Pressable>
+            ))}
+            <Text style={styles.label}>보낸 꿈에서 선택</Text>
+          </View>
+        }
+        ListEmptyComponent={
+          choices.isLoading ? (
+            <ActivityIndicator />
+          ) : choices.isError ? null : (
+            <Text style={styles.body}>전시할 수 있는 카드가 없어요.</Text>
+          )
+        }
+        ListFooterComponent={
+          choices.isError ? (
+            <Pressable style={styles.action} onPress={() => choices.refetch()}>
+              <Text>다시 불러오기</Text>
+            </Pressable>
+          ) : null
+        }
+        onEndReached={() => {
+          if (choices.hasNextPage && !choices.isFetching)
+            choices.fetchNextPage({ cancelRefetch: false });
+        }}
+        renderItem={({ item }) => (
+          <Pressable
+            disabled={saving}
+            style={styles.option}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: ids.includes(item.id) }}
+            onPress={() => toggle(item.id)}
+          >
+            {item.thumbnailUrl ? (
+              <Image source={{ uri: item.thumbnailUrl }} style={styles.thumb} />
+            ) : null}
+            <Text style={styles.heading}>
+              {item.titleVisible ? item.title : '제목 비공개'}
+            </Text>
+            <Text style={styles.body}>
+              {ids.includes(item.id) ? '선택됨' : '선택'}
+            </Text>
+          </Pressable>
+        )}
+      />
+      <Pressable
+        disabled={saving}
+        style={styles.action}
+        accessibilityRole="button"
+        onPress={save}
+      >
+        <Text style={styles.label}>
+          {saving
+            ? '저장 중…'
+            : ids.length || bio.trim()
+            ? '선택한 내용 공개하기'
+            : '비공개로 저장'}
+        </Text>
+      </Pressable>
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  page: {
+    flex: 1,
+    backgroundColor: colors.background,
+    paddingHorizontal: 20,
+    gap: 14,
+  },
+  row: {
+    flexDirection: 'row',
+    gap: 10,
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  stack: { alignItems: 'center', gap: 16, paddingVertical: 12 },
+  form: { gap: 12, paddingBottom: 12 },
+  close: {
+    minHeight: 48,
+    minWidth: 48,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  heading: {
+    fontSize: 19,
+    fontWeight: '700',
+    color: colors.textPrimary,
+    flexShrink: 1,
+  },
+  label: { fontSize: 16, color: colors.textPrimary, fontWeight: '600' },
+  body: { fontSize: 15, lineHeight: 23, color: colors.textSecondary },
+  input: {
+    borderWidth: 1,
+    borderColor: colors.divider,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    minHeight: 48,
+    color: colors.textPrimary,
+  },
+  action: {
+    padding: 13,
+    minHeight: 48,
+    borderRadius: 16,
+    backgroundColor: colors.lavenderTint,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  option: {
+    minHeight: 66,
+    flexDirection: 'row',
+    gap: 12,
+    alignItems: 'center',
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.divider,
+  },
+  thumb: { width: 44, height: 48, borderRadius: 8 },
+  image: { flex: 1, width: '100%', borderRadius: 8 },
+});

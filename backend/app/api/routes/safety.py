@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import current_user_id, db_session
 from app.core.config import settings
+from app.models.chat import ChatMessage
 from app.models.dream import Dream, DreamComment
 from app.models.user import User
 from app.schemas.safety import (
@@ -197,6 +198,11 @@ async def _report_target_preview(
             if part
         )
         return dream.title, content[:500], dream.hidden_at is not None
+    if target_type == "chat":
+        message = await session.get(ChatMessage, target_id)
+        if message is None:
+            return None, None, False
+        return "꿈방 채팅", message.content, message.hidden_at is not None
     if target_type == "comment":
         comment = await session.get(DreamComment, target_id)
         if comment is None:

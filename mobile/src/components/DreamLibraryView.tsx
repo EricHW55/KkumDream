@@ -18,6 +18,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Grid2X2,
+  Star,
   X,
 } from 'lucide-react-native';
 import { useIsFocused, useNavigation } from '@react-navigation/native';
@@ -50,6 +51,8 @@ import {
   DreamFrontPreviewGenerator,
   needsFrontPreview,
 } from './DreamFrontPreview';
+import { FavoriteButton } from './Favorites';
+import { PullRefresh } from './PullRefresh';
 import { HaloShadow } from './HaloShadow';
 
 type LibraryMode = 'archive' | 'calendar';
@@ -62,7 +65,11 @@ type Props = {
   emptyMessage: string;
   dreams: Dream[];
   isLoading?: boolean;
-  isRefreshing?: boolean;
+  reload: () => Promise<unknown>;
+  busy: boolean;
+  onlyStars: boolean;
+  toggleStars: () => void;
+  loadMore?: () => void;
   viewModeCacheKey?: string;
   // When true, eagerly generate previews for the most-recent cards before they
   // are scrolled into view (used by the giver's outbox so receivers/rooms see a
@@ -102,7 +109,7 @@ export function DreamLibraryView({
   emptyMessage,
   dreams,
   isLoading = false,
-  isRefreshing = false,
+  reload, busy, onlyStars, toggleStars, loadMore,
   viewModeCacheKey,
   eagerPreviewGeneration = false,
 }: Props) {
@@ -181,6 +188,7 @@ export function DreamLibraryView({
   const generatingIdRef = useRef<string | null>(null);
   const isArchiveScrollingRef = useRef(false);
   const viewableArchiveIdsRef = useRef<string[]>([]);
+  const prefetchedUrlsRef = useRef(new Set<string>());
   const attemptedPreviewIdsRef = useRef<Set<string>>(new Set());
   const archiveDreamMapRef = useRef<Map<string, Dream>>(new Map());
   const eagerCandidateIdsRef = useRef<string[]>([]);
@@ -413,8 +421,6 @@ export function DreamLibraryView({
 
     let timeout: ReturnType<typeof setTimeout> | undefined;
     let isCancelled = false;
-    setVisibleArchiveCount(INITIAL_ARCHIVE_RENDER_COUNT);
-
     const revealNextBatch = () => {
       if (isCancelled) {
         return;
@@ -482,7 +488,7 @@ export function DreamLibraryView({
       ),
     ).slice(0, THUMBNAIL_PREFETCH_LIMIT);
 
-    if (thumbnailUrls.length === 0) {
+    if (!isFocused || thumbnailUrls.length === 0) {
       return undefined;
     }
 
@@ -491,11 +497,15 @@ export function DreamLibraryView({
       thumbnailUrls.reduce<Promise<void>>(
         (chain, url) =>
           chain.then(async () => {
-            if (isCancelled) {
+            if (isCancelled || prefetchedUrlsRef.current.has(url)) {
               return;
             }
             try {
-              await Image.prefetch(url);
+              if (await Image.prefetch(url)) {
+                const done = prefetchedUrlsRef.current;
+                if (done.size >= THUMBNAIL_PREFETCH_LIMIT * 2) done.clear();
+                done.add(url);
+              }
             } catch {
               // Prefetch is only an optimization; normal image rendering can retry.
             }
@@ -508,7 +518,7 @@ export function DreamLibraryView({
       isCancelled = true;
       task.cancel?.();
     };
-  }, [dreams]);
+  }, [dreams, isFocused]);
 
   const onPressCalendarDate = (dateKey: string) => {
     const group = groupedDreamMap.get(dateKey);
@@ -587,6 +597,15 @@ export function DreamLibraryView({
             캘린더
           </Text>
         </Pressable>
+        <Pressable
+          accessibilityRole="checkbox"
+          accessibilityLabel="즐겨찾기만 보기"
+          accessibilityState={{ checked: onlyStars }}
+          style={[styles.starToggle, onlyStars && styles.segmentActive]}
+          onPress={toggleStars}
+        >
+          <Star color={colors.textSecondary} size={20} fill={onlyStars ? colors.starAccent : 'transparent'} />
+        </Pressable>
       </View>
 
       {mode === 'archive' && isLoading ? (
@@ -610,7 +629,8 @@ export function DreamLibraryView({
           onMomentumScrollBegin={handleArchiveScrollBegin}
           onScrollEndDrag={handleArchiveScrollEnd}
           onMomentumScrollEnd={handleArchiveScrollEnd}
-          refreshing={isRefreshing && dreams.length === 0}
+          refreshControl={<PullRefresh reload={reload} busy={busy} />}
+          onEndReached={loadMore}
           removeClippedSubviews
           showsVerticalScrollIndicator={false}
           scrollEventThrottle={16}
@@ -631,16 +651,20 @@ export function DreamLibraryView({
             ) : null
           }
           renderItem={({ item, index }) => (
+            <View>
             <DreamArchivePreview
               dream={item}
               index={index}
               width={archiveCardWidth}
               onPress={handleSelectDream}
             />
+            <FavoriteButton dream={item} overlay />
+            </View>
           )}
         />
       ) : (
         <ScrollView
+          refreshControl={<PullRefresh reload={reload} busy={busy} />}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.calendarList}
         >
@@ -780,6 +804,7 @@ export function DreamLibraryView({
             </View>
           ))}
 
+          {loadMore ? <Pressable style={styles.starToggle} onPress={loadMore}><Text>더 불러오기</Text></Pressable> : null}
           {dreams.length === 0 ? (
             <View style={styles.calendarHintBox}>
               <Text style={styles.calendarHintText}>{emptyMessage}</Text>
@@ -1210,6 +1235,7 @@ const styles = StyleSheet.create({
   segmentActive: {
     backgroundColor: colors.cardBase,
   },
+  starToggle: { minWidth: 48, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 16 },
   segmentLabel: {
     color: colors.textMuted,
     ...handwritingFont('700'),

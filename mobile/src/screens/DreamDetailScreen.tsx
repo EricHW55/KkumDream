@@ -1,3 +1,4 @@
+import { FavoriteButton } from '../components/Favorites';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -450,8 +451,10 @@ export function DreamDetailScreen({ route, navigation }: Props) {
 
   useLayoutEffect(() => {
     navigation.setOptions({
-      headerRight: showSafetyMenu
-        ? () => (
+      headerRight: () => (
+          <View style={styles.headerActions}>
+            <FavoriteButton dream={dream} />
+            {showSafetyMenu ? (
             <Pressable
               accessibilityLabel="신고 및 차단 메뉴"
               accessibilityRole="button"
@@ -467,10 +470,11 @@ export function DreamDetailScreen({ route, navigation }: Props) {
             >
               <MoreVertical color={colors.textPrimary} size={22} />
             </Pressable>
-          )
-        : undefined,
+            ) : null}
+          </View>
+        ),
     });
-  }, [navigation, showSafetyMenu]);
+  }, [navigation, showSafetyMenu, dream]);
 
   const reportCommentContent = async (comment: DreamComment) => {
     if (!token) {
@@ -1107,6 +1111,7 @@ const styles = StyleSheet.create({
   cardSlot: {
     position: 'relative',
   },
+  headerActions: { flexDirection: 'row', alignItems: 'center' },
   headerMenuButton: {
     width: 36,
     height: 36,
