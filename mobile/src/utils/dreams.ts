@@ -14,3 +14,16 @@ export function toDateKey(value: string | null) {
   const day = String(date.getDate()).padStart(2, '0');
   return `${date.getFullYear()}-${month}-${day}`;
 }
+
+// Cards on screen first, then the nearest ones. Without viewability data yet,
+// the list is at its latest (last) card.
+export function orderByDistance(ids: string[], viewableIds: string[]) {
+  const seen = viewableIds.map(id => ids.indexOf(id)).filter(i => i >= 0);
+  const center = seen.length
+    ? (Math.min(...seen) + Math.max(...seen)) / 2
+    : ids.length - 1;
+  return ids
+    .map((id, index) => ({ id, distance: Math.abs(index - center) }))
+    .sort((left, right) => left.distance - right.distance)
+    .map(item => item.id);
+}

@@ -21,7 +21,6 @@ import {
   Clipboard,
   FlatList,
   KeyboardAvoidingView,
-  type LayoutChangeEvent,
   Modal,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
@@ -33,6 +32,7 @@ import {
   TextInput,
   useWindowDimensions,
   View,
+  type ViewToken,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -58,6 +58,8 @@ import { interactionStyles } from '../theme/interactions';
 import { handwritingFont, fontFamily } from '../theme/typography';
 import type { Dream } from '../types/dream';
 import type { GroupMember } from '../types/group';
+import { isImagePending, orderByDistance, toDateKey } from '../utils/dreams';
+import { buildInviteMessage } from '../utils/inviteMessage';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'GroupRoom'>;
 const INVITE_COLLAPSED_CACHE_PREFIX = 'ui:group-room:invite-collapsed';
@@ -75,11 +77,7 @@ export function GroupRoomScreen({ navigation, route }: Props) {
   const savedScrollOffsetRef = useRef(0);
   const pendingScrollRestoreOffsetRef = useRef<number | null>(null);
   const scrollRetryTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
-  const dreamItemLayoutsRef = useRef(
-    new Map<string, { height: number; index: number; y: number }>(),
-  );
-  const timelineViewportHeightRef = useRef(0);
-  const timelineScrollOffsetRef = useRef(0);
+  const viewableIdsRef = useRef<string[]>([]);
   const isTimelineInputActiveRef = useRef(false);
   const upgradeResumeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
@@ -93,10 +91,9 @@ export function GroupRoomScreen({ navigation, route }: Props) {
   const [inviteStatus, setInviteStatus] = useState<string | null>(null);
   const [isInviteCollapsed, setIsInviteCollapsed] = useState(true);
   const [isRoomContentHydrated, setIsRoomContentHydrated] = useState(false);
-  const [, setIsRestoringRoomScroll] = useState(false);
   const [isSavingRoom, setIsSavingRoom] = useState(false);
   const [isLeavingRoom, setIsLeavingRoom] = useState(false);
-  const [viewableDreamIds, setViewableDreamIds] = useState<string[]>([]);
+  const [upgradeQueue, setUpgradeQueue] = useState<string[]>([]);
   const [upgradedDreamIds, setUpgradedDreamIds] = useState<Set<string>>(
     () => new Set(),
   );
@@ -164,85 +161,22 @@ export function GroupRoomScreen({ navigation, route }: Props) {
     if (isTimelineInputActiveRef.current) {
       return;
     }
-
-    const viewportHeight = timelineViewportHeightRef.current;
-    if (viewportHeight <= 0 || visibleDreams.length === 0) {
-      setViewableDreamIds([]);
-      return;
-    }
-
-    const viewportTop = timelineScrollOffsetRef.current;
-    const viewportBottom = viewportTop + viewportHeight;
-    const viewportCenter = (viewportTop + viewportBottom) / 2;
-    const visibleScores: Array<{ id: string; index: number; ratio: number }> = [];
-    const backgroundScores: Array<{
-      distance: number;
-      id: string;
-      index: number;
-    }> = [];
-    const measuredLayouts = Array.from(dreamItemLayoutsRef.current.values());
-    const estimatedItemHeight =
-      measuredLayouts.length > 0
-        ? measuredLayouts.reduce((sum, layout) => sum + layout.height, 0) /
-          measuredLayouts.length
-        : 260;
-
-    visibleDreams.forEach((dream, fallbackIndex) => {
-      const layout = dreamItemLayoutsRef.current.get(dream.id);
-      const index = layout?.index ?? fallbackIndex;
-      if (!layout || layout.height <= 0) {
-        backgroundScores.push({
-          distance: Math.abs(
-            fallbackIndex * estimatedItemHeight + estimatedItemHeight / 2 -
-              viewportCenter,
-          ),
-          id: dream.id,
-          index,
-        });
-        return;
-      }
-
-      const itemTop = layout.y;
-      const itemBottom = layout.y + layout.height;
-      const visibleHeight = Math.max(
-        0,
-        Math.min(itemBottom, viewportBottom) - Math.max(itemTop, viewportTop),
-      );
-      const ratio = visibleHeight / layout.height;
-      if (ratio > 0) {
-        visibleScores.push({
-          id: dream.id,
-          index,
-          ratio,
-        });
-        return;
-      }
-
-      backgroundScores.push({
-        distance: Math.abs(itemTop + layout.height / 2 - viewportCenter),
-        id: dream.id,
-        index,
-      });
-    });
-
-    visibleScores.sort((left, right) => {
-      if (right.ratio !== left.ratio) {
-        return right.ratio - left.ratio;
-      }
-      return right.index - left.index;
-    });
-    backgroundScores.sort((left, right) => {
-      if (left.distance !== right.distance) {
-        return left.distance - right.distance;
-      }
-      return Math.abs(left.index) - Math.abs(right.index);
-    });
-
-    setViewableDreamIds([
-      ...visibleScores.map(score => score.id),
-      ...backgroundScores.map(score => score.id),
-    ]);
+    setUpgradeQueue(
+      orderByDistance(
+        visibleDreams.map(dream => dream.id),
+        viewableIdsRef.current,
+      ),
+    );
   }, [visibleDreams]);
+
+  // FlatList does not allow swapping this callback, so it reads through a ref.
+  const updateDreamUpgradeQueueRef = useRef(updateDreamUpgradeQueue);
+  const onViewableItemsChanged = useRef(
+    ({ viewableItems }: { viewableItems: ViewToken<Dream>[] }) => {
+      viewableIdsRef.current = viewableItems.map(({ item }) => item.id);
+      updateDreamUpgradeQueueRef.current();
+    },
+  ).current;
 
   const clearUpgradeResumeTimer = useCallback(() => {
     if (upgradeResumeTimerRef.current !== null) {
@@ -265,20 +199,10 @@ export function GroupRoomScreen({ navigation, route }: Props) {
     }, 80);
   }, [clearUpgradeResumeTimer, updateDreamUpgradeQueue]);
 
-  const handleDreamItemLayout = useCallback(
-    (dreamId: string, index: number, event: LayoutChangeEvent) => {
-      const { height, y } = event.nativeEvent.layout;
-      dreamItemLayoutsRef.current.set(dreamId, { height, index, y });
-      updateDreamUpgradeQueue();
-    },
-    [updateDreamUpgradeQueue],
-  );
-
   const handleTimelineScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       const offset = event.nativeEvent.contentOffset.y;
       savedScrollOffsetRef.current = offset;
-      timelineScrollOffsetRef.current = offset;
       // Negative offsets are the iOS pull-to-refresh gesture, not a page request.
       wantsOlderRef.current = offset >= 0 && offset <= 180;
       if (wantsOlderRef.current && hasNextPage && !fetchingDreams) {
@@ -296,7 +220,7 @@ export function GroupRoomScreen({ navigation, route }: Props) {
       return;
     }
     wantsOlderRef.current = false;
-    if (timelineScrollOffsetRef.current <= 180) {
+    if (savedScrollOffsetRef.current <= 180) {
       shouldScrollToLatestRef.current = false;
       fetchNextPage({ cancelRefetch: false }).catch(() => undefined);
     }
@@ -316,25 +240,26 @@ export function GroupRoomScreen({ navigation, route }: Props) {
   }, [visibleDreams]);
 
   useEffect(() => {
-    setViewableDreamIds([]);
+    setUpgradeQueue([]);
     setUpgradedDreamIds(new Set());
-    dreamItemLayoutsRef.current.clear();
-    timelineScrollOffsetRef.current = 0;
+    viewableIdsRef.current = [];
+    savedScrollOffsetRef.current = 0;
   }, [route.params.groupId]);
 
   useEffect(() => {
+    updateDreamUpgradeQueueRef.current = updateDreamUpgradeQueue;
     updateDreamUpgradeQueue();
   }, [updateDreamUpgradeQueue]);
 
   useEffect(() => {
-    if (viewableDreamIds.length === 0) {
+    if (upgradeQueue.length === 0) {
       return undefined;
     }
     if (isTimelineInputActiveRef.current) {
       return undefined;
     }
 
-    const nextId = viewableDreamIds.find(id => !upgradedDreamIds.has(id));
+    const nextId = upgradeQueue.find(id => !upgradedDreamIds.has(id));
     if (!nextId) {
       return undefined;
     }
@@ -358,7 +283,7 @@ export function GroupRoomScreen({ navigation, route }: Props) {
       isCancelled = true;
       cancelAnimationFrame(frameId);
     };
-  }, [upgradedDreamIds, viewableDreamIds]);
+  }, [upgradedDreamIds, upgradeQueue]);
 
   const clearScrollRetryTimers = useCallback(() => {
     scrollRetryTimersRef.current.forEach(timer => {
@@ -414,34 +339,21 @@ export function GroupRoomScreen({ navigation, route }: Props) {
       if (pendingScrollRestoreOffsetRef.current === offset) {
         pendingScrollRestoreOffsetRef.current = null;
       }
-      setIsRestoringRoomScroll(false);
     }, 320);
     scrollRetryTimersRef.current.push(finishTimer);
   }, [clearScrollRetryTimers, visibleDreams.length]);
 
-  const handleTimelineLayout = useCallback(
-    (event: LayoutChangeEvent) => {
-      timelineViewportHeightRef.current = event.nativeEvent.layout.height;
-      if (pendingScrollRestoreOffsetRef.current !== null) {
-        restoreSavedScrollPosition();
-        return;
-      }
-      if (shouldScrollToLatestRef.current) {
-        scrollToLatestDream();
-      }
-      updateDreamUpgradeQueue();
-    },
-    [restoreSavedScrollPosition, scrollToLatestDream, updateDreamUpgradeQueue],
-  );
+  const handleTimelineLayout = () => {
+    if (pendingScrollRestoreOffsetRef.current !== null) {
+      restoreSavedScrollPosition();
+    } else if (shouldScrollToLatestRef.current) {
+      scrollToLatestDream();
+    }
+  };
 
   useEffect(() => clearScrollRetryTimers, [clearScrollRetryTimers]);
 
-  useEffect(
-    () => () => {
-      clearUpgradeResumeTimer();
-    },
-    [clearUpgradeResumeTimer],
-  );
+  useEffect(() => clearUpgradeResumeTimer, [clearUpgradeResumeTimer]);
 
   useEffect(() => {
     if (pendingScrollRestoreOffsetRef.current !== null) {
@@ -480,9 +392,8 @@ export function GroupRoomScreen({ navigation, route }: Props) {
         pendingScrollRestoreOffsetRef.current !== null;
       preserveOnRefresh.current = false;
       setIsRoomContentHydrated(false);
-      setIsRestoringRoomScroll(shouldRestoreScroll);
       setIsInviteCollapsed(true);
-      setViewableDreamIds([]);
+      setUpgradeQueue([]);
       setUpgradedDreamIds(new Set());
       isTimelineInputActiveRef.current = false;
       clearUpgradeResumeTimer();
@@ -525,9 +436,8 @@ export function GroupRoomScreen({ navigation, route }: Props) {
         setChatOpen(false);
         setProfileId(null);
         setIsRoomContentHydrated(false);
-        setIsRestoringRoomScroll(false);
         setIsInviteCollapsed(true);
-        setViewableDreamIds([]);
+        setUpgradeQueue([]);
         setUpgradedDreamIds(new Set());
         isTimelineInputActiveRef.current = false;
         clearUpgradeResumeTimer();
@@ -769,10 +679,10 @@ export function GroupRoomScreen({ navigation, route }: Props) {
             scrollToLatestDream();
           }}
           onLayout={handleTimelineLayout}
+          onViewableItemsChanged={onViewableItemsChanged}
           onScrollBeginDrag={() => {
             pauseDreamUpgradeWork();
             pendingScrollRestoreOffsetRef.current = null;
-            setIsRestoringRoomScroll(false);
             shouldScrollToLatestRef.current = false;
             clearScrollRetryTimers();
           }}
@@ -830,10 +740,8 @@ export function GroupRoomScreen({ navigation, route }: Props) {
                     : null
                 }
                 dream={item}
-                index={index}
                 isUpgraded={upgradedDreamIds.has(item.id)}
                 members={members}
-                onLayout={handleDreamItemLayout}
                 onPress={openDreamDetail}
                 onProfile={setProfileId}
               />
@@ -1044,20 +952,16 @@ function DreamRoomLoadingState() {
 const DreamMessage = memo(function DreamMessage({
   dateLabel,
   dream,
-  index,
   isUpgraded,
   members,
-  onLayout,
   onPress,
   onProfile,
 }: {
   onProfile: (id: string) => void;
   dateLabel: string | null;
   dream: Dream;
-  index: number;
   isUpgraded: boolean;
   members: GroupMember[];
-  onLayout: (dreamId: string, index: number, event: LayoutChangeEvent) => void;
   onPress: (dream: Dream) => void;
 }) {
   const sessionUserId = useSessionStore(state => state.userId);
@@ -1074,14 +978,10 @@ const DreamMessage = memo(function DreamMessage({
   const cardWidth = Math.min(Math.floor(windowWidth * 0.56), 260);
   const cardHeight = Math.round(cardWidth / DREAM_CARD_ASPECT_RATIO);
 
-  const handleLayout = useCallback(
-    (event: LayoutChangeEvent) => onLayout(dream.id, index, event),
-    [onLayout, dream.id, index],
-  );
   const handlePress = useCallback(() => onPress(dream), [onPress, dream]);
 
   return (
-    <View onLayout={handleLayout}>
+    <View>
       {dateLabel ? (
         <View style={styles.roomDateDivider}>
           <View style={styles.roomDateDividerLine} />
@@ -1200,23 +1100,11 @@ function InviteCodeCard({
 }
 
 function hasPendingImage(dreams?: Dream[]) {
-  return dreams?.some(dream => isImagePending(dream)) ?? false;
-}
-
-function isImagePending(dream: Dream) {
-  return dream.imageStatus === 'queued' || dream.imageStatus === 'generating';
+  return dreams?.some(isImagePending) ?? false;
 }
 
 function getDreamDateKey(dream: Dream) {
-  const value = dream.givenAt ?? dream.createdAt;
-  if (!value) {
-    return 'unknown';
-  }
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return 'unknown';
-  }
-  return date.toISOString().slice(0, 10);
+  return toDateKey(dream.givenAt ?? dream.createdAt);
 }
 
 function formatRoomDateLabel(dateKey: string) {
@@ -1242,11 +1130,6 @@ function Avatar({
       />
     </View>
   );
-}
-
-function buildInviteMessage(roomName: string, inviteCode: string) {
-  const inviteUrl = `https://kkumdream.app/r/${encodeURIComponent(inviteCode)}`;
-  return `꿈드림 꿈방 "${roomName}"에 초대합니다.\n함께 모여 오늘의 꿈을 나눠봐요.\n초대 코드: ${inviteCode}\n\n${inviteUrl}\n\n링크를 열면 꿈드림 앱에서 바로 꿈방에 참가할 수 있어요.`;
 }
 
 function inviteCollapsedCacheKey(roomId: string, userId?: string | null) {

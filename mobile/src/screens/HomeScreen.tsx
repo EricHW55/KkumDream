@@ -45,6 +45,7 @@ import { colors } from '../theme/colors';
 import { interactionStyles } from '../theme/interactions';
 import { handwritingFont, fontFamily } from '../theme/typography';
 import type { GroupRoom } from '../types/group';
+import { buildInviteMessage } from '../utils/inviteMessage';
 
 type Navigation = CompositeNavigationProp<
   BottomTabNavigationProp<MainTabParamList, 'Home'>,
@@ -181,7 +182,7 @@ export function HomeScreen() {
     try {
       await Share.share({
         title: `${room.name} 초대`,
-        message: buildInviteMessage(room),
+        message: buildInviteMessage(room.name, room.inviteCode),
       });
     } catch (error) {
       setInviteStatus(
@@ -635,11 +636,6 @@ function RoomMemberAvatar({
 
 function upsertRoom(rooms: GroupRoom[], room: GroupRoom) {
   return [room, ...rooms.filter(item => item.id !== room.id)];
-}
-
-function buildInviteMessage(room: GroupRoom) {
-  const inviteUrl = `https://kkumdream.app/r/${encodeURIComponent(room.inviteCode)}`;
-  return `꿈드림 꿈방 "${room.name}"에 초대합니다.\n함께 모여 오늘의 꿈을 나눠봐요.\n초대 코드: ${room.inviteCode}\n\n${inviteUrl}\n\n링크를 열면 꿈드림 앱에서 바로 꿈방에 참가할 수 있어요.`;
 }
 
 const styles = StyleSheet.create({
