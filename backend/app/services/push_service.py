@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 from collections.abc import Sequence
@@ -6,7 +7,7 @@ from uuid import UUID
 
 import firebase_admin
 from firebase_admin import credentials, messaging
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -33,18 +34,6 @@ def initialize_firebase() -> bool:
         logger.exception("Failed to initialize Firebase Admin SDK")
         return False
     return True
-
-
-async def send_dream_ready_push(token: str, dream_id: str) -> None:
-    await _send_token_push(
-        token=token,
-        title="꿈의 장면이 완성됐어요",
-        body="보관함에서 선물받은 꿈의 장면을 열어보세요.",
-        dream_id=dream_id,
-        notification_type="dream_ready",
-        channel_id=DREAM_ACTIVITY_CHANNEL_ID,
-        priority="normal",
-    )
 
 
 async def send_dream_given_push(
@@ -143,48 +132,42 @@ async def _send_user_pushes(
             )
         ).all()
     )
-    if not tokens:
+    if not tokens or not initialize_firebase():
         return
 
-    for token in tokens:
-        await _send_token_push(
+    messages = [
+        messaging.Message(
             token=token,
-            title=title,
-            body=body,
-            dream_id=dream_id,
-            notification_type=notification_type,
-            channel_id=channel_id,
-            priority=priority,
+            notification=messaging.Notification(title=title, body=body),
+            data={
+                "dreamId": dream_id,
+                "route": "DreamDetail",
+                "notificationType": notification_type,
+                "channelId": channel_id,
+            },
+            android=messaging.AndroidConfig(
+                priority=priority,
+                notification=messaging.AndroidNotification(channel_id=channel_id),
+            ),
         )
-
-
-async def _send_token_push(
-    token: str,
-    title: str,
-    body: str,
-    dream_id: str,
-    notification_type: str,
-    channel_id: str,
-    priority: AndroidPriority,
-) -> None:
-    if not initialize_firebase():
+        for token in tokens
+    ]
+    try:
+        # The SDK blocks on HTTP; keep it off the event loop.
+        batch = await asyncio.to_thread(messaging.send_each, messages)
+    except Exception:
+        logger.exception("Failed to send FCM push notifications")
         return
 
-    message = messaging.Message(
-        token=token,
-        notification=messaging.Notification(title=title, body=body),
-        data={
-            "dreamId": dream_id,
-            "route": "DreamDetail",
-            "notificationType": notification_type,
-            "channelId": channel_id,
-        },
-        android=messaging.AndroidConfig(
-            priority=priority,
-            notification=messaging.AndroidNotification(channel_id=channel_id),
-        ),
-    )
-    try:
-        messaging.send(message)
-    except Exception:
-        logger.exception("Failed to send FCM push notification")
+    dead_tokens = []
+    for token, response in zip(tokens, batch.responses, strict=True):
+        if isinstance(response.exception, messaging.UnregisteredError):
+            dead_tokens.append(token)
+        elif not response.success:
+            logger.error("Failed to send FCM push", exc_info=response.exception)
+    if dead_tokens:
+        # The app was uninstalled or its token rotated; re-registering enables it again.
+        await session.execute(
+            update(DeviceToken).where(DeviceToken.token.in_(dead_tokens)).values(enabled=False)
+        )
+        await session.commit()

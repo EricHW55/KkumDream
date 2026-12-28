@@ -1,4 +1,5 @@
 import asyncio
+from functools import lru_cache
 from io import BytesIO
 from uuid import UUID, uuid4
 
@@ -98,6 +99,7 @@ def _to_webp(source: bytes, size: int, quality: int, keep_alpha: bool = False) -
         return output.getvalue()
 
 
+@lru_cache(maxsize=1)
 def _r2_client():
     if not all(
         [

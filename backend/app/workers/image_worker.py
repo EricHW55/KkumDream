@@ -1,5 +1,7 @@
 import asyncio
-from datetime import UTC, datetime
+import logging
+from datetime import UTC, datetime, timedelta
+from time import monotonic
 
 from sqlalchemy import select
 
@@ -12,6 +14,36 @@ from app.services.image_generation_service import (
     generate_image_url,
 )
 from app.services.storage_service import store_generated_image
+
+logger = logging.getLogger(__name__)
+
+# Longer than any real generation, so a job that is still in progress is never requeued.
+STALE_JOB_AGE = timedelta(minutes=15)
+STALE_JOB_CHECK_SECONDS = 60
+
+
+async def recover_stale_jobs() -> None:
+    """Requeue jobs whose worker died mid-run; fail them once attempts run out."""
+    now = datetime.now(UTC)
+    async with AsyncSessionLocal() as session:
+        jobs = await session.scalars(
+            select(AiGenerationJob)
+            .where(
+                AiGenerationJob.generation_type == "image",
+                AiGenerationJob.status == "running",
+                AiGenerationJob.updated_at < now - STALE_JOB_AGE,
+            )
+            .with_for_update(skip_locked=True)
+        )
+        for job in jobs.all():
+            can_retry = job.attempt_count < job.max_attempts
+            job.status = "pending" if can_retry else "failed"
+            job.error_message = "Worker stopped before finishing"
+            job.updated_at = now
+            dream = await session.get(Dream, job.dream_id)
+            if dream is not None:
+                dream.image_status = "queued" if can_retry else "failed"
+        await session.commit()
 
 
 async def run_once() -> bool:
@@ -43,6 +75,7 @@ async def run_once() -> bool:
         dream.image_status = "generating"
         await session.commit()
 
+        cost_estimate = None
         try:
             image_texture = (
                 dream.design.get("image_texture")
@@ -50,6 +83,7 @@ async def run_once() -> bool:
                 else None
             )
             source_url = await generate_image_url(dream.image_prompt, image_texture)
+            cost_estimate = estimate_image_generation_cost(settings.replicate_flux_model)
             image_url, thumbnail_url = await store_generated_image(dream.id, source_url)
             dream.image_url = image_url
             dream.thumbnail_url = thumbnail_url
@@ -61,15 +95,14 @@ async def run_once() -> bool:
                     dream_id=dream.id,
                     model_name=settings.replicate_flux_model,
                     generation_type="image",
-                    cost_estimate=estimate_image_generation_cost(
-                        settings.replicate_flux_model
-                    ),
+                    cost_estimate=cost_estimate,
                     status="success",
                 )
             )
         except Exception as exc:
-            dream.image_status = "failed"
-            job.status = "failed" if job.attempt_count >= job.max_attempts else "pending"
+            can_retry = job.attempt_count < job.max_attempts
+            dream.image_status = "queued" if can_retry else "failed"
+            job.status = "pending" if can_retry else "failed"
             job.error_message = str(exc)
             session.add(
                 AiGenerationLog(
@@ -77,6 +110,8 @@ async def run_once() -> bool:
                     dream_id=dream.id,
                     model_name=settings.replicate_flux_model,
                     generation_type="image",
+                    # Set when the image was paid for but could not be stored.
+                    cost_estimate=cost_estimate,
                     status="failure",
                     error_message=str(exc),
                 )
@@ -88,8 +123,17 @@ async def run_once() -> bool:
 
 
 async def main() -> None:
+    next_stale_check = 0.0
     while True:
-        processed = await run_once()
+        try:
+            if monotonic() >= next_stale_check:
+                next_stale_check = monotonic() + STALE_JOB_CHECK_SECONDS
+                await recover_stale_jobs()
+            processed = await run_once()
+        except Exception:  # noqa: BLE001
+            # A database blip must not stop the worker for good.
+            logger.exception("Image worker iteration failed; retrying")
+            processed = False
         if not processed:
             await asyncio.sleep(2)
 
