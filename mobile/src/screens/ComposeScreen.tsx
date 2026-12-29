@@ -56,6 +56,7 @@ import {
   POSTCARD_STAMP_VARIANTS,
 } from '../components/DreamCard';
 import { DreamCardFrame } from '../components/DreamCardFrame';
+import { ConfirmCard } from '../components/ConfirmDialog';
 import { DreamGenerationAnimation } from '../components/DreamGenerationAnimation';
 import { PassBadge } from '../components/PassBadge';
 import { PaperTextureOverlay } from '../components/PaperTextureOverlay';
@@ -80,6 +81,7 @@ import {
   loadRooms,
 } from '../data/dreamRepository';
 import { getDisplayMember } from '../data/members';
+import { hasAcceptedAiSharing, markAiSharingAccepted } from '../data/onboarding';
 import type { RootStackParamList } from '../navigation/types';
 import { useDesignLock, usePassInfo } from '../hooks/usePass';
 import { usePassModalStore } from '../store/passModalStore';
@@ -246,6 +248,7 @@ export function ComposeScreen({ navigation }: Props) {
   } = useDesignLock();
   const [draft, setDraft] = useState<Dream | null>(initialComposeDraft);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [isAskingAiConsent, setIsAskingAiConsent] = useState(false);
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [editTitle, setEditTitle] = useState(initialComposeDraft?.title ?? '');
   const [editShortMessage, setEditShortMessage] = useState(
@@ -860,6 +863,20 @@ export function ComposeScreen({ navigation }: Props) {
     );
   };
 
+  const requestPreview = () => {
+    if (hasAcceptedAiSharing(currentUserId)) {
+      createPreview();
+    } else {
+      setIsAskingAiConsent(true);
+    }
+  };
+
+  const acceptAiSharing = () => {
+    markAiSharingAccepted(currentUserId);
+    setIsAskingAiConsent(false);
+    createPreview();
+  };
+
   const createPreview = async () => {
     const input = rawInput.trim();
     if (!input) {
@@ -1250,7 +1267,7 @@ export function ComposeScreen({ navigation }: Props) {
           </View>
           <Text style={styles.toneHint}>{selectedLength.description}</Text>
 
-          <PrimaryButton disabled={!canGenerate} onPress={createPreview}>
+          <PrimaryButton disabled={!canGenerate} onPress={requestPreview}>
             {isGenerating ? '꿈카드 빚는 중...' : '카드 미리보기 만들기'}
           </PrimaryButton>
           {actionError ? (
@@ -1688,15 +1705,33 @@ export function ComposeScreen({ navigation }: Props) {
         </Pressable>
       ) : null}
 
-      <Modal animationType="fade" transparent visible={isGenerating}>
-        <View style={styles.loadingBackdrop}>
-          <View style={styles.loadingPanel}>
-            <DreamGenerationAnimation
-              title="꿈카드를 만드는 중"
-              subtitle="달빛과 구름 사이에서 카드 문장과 이미지를 고르고 있어요."
-            />
+      {/* One Modal for both steps: iOS drops a second one opened while the
+          first is still closing. */}
+      <Modal
+        animationType="fade"
+        transparent
+        visible={isGenerating || isAskingAiConsent}
+        onRequestClose={() => setIsAskingAiConsent(false)}
+      >
+        {/* Not isAskingAiConsent: this has to hold while the Modal fades out. */}
+        {hasAcceptedAiSharing(currentUserId) ? (
+          <View style={styles.loadingBackdrop}>
+            <View style={styles.loadingPanel}>
+              <DreamGenerationAnimation
+                title="꿈카드를 만드는 중"
+                subtitle="달빛과 구름 사이에서 카드 문장과 이미지를 고르고 있어요."
+              />
+            </View>
           </View>
-        </View>
+        ) : (
+          <ConfirmCard
+            title="꿈 내용을 AI에 보낼까요?"
+            message="적어주신 꿈 내용은 글을 쓰는 Anthropic(Claude)과 그림을 그리는 Replicate로 전송돼요. 이름이나 이메일 같은 계정 정보는 보내지 않아요. 동의하면 다음부터는 묻지 않아요."
+            confirmText="동의하고 만들기"
+            onConfirm={acceptAiSharing}
+            onCancel={() => setIsAskingAiConsent(false)}
+          />
+        )}
       </Modal>
 
       <Modal

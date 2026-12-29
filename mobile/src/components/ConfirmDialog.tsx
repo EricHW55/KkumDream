@@ -58,14 +58,31 @@ export function useConfirmDialog() {
   return { confirm, dialog };
 }
 
-type Props = ConfirmOptions & {
-  visible: boolean;
+type CardProps = ConfirmOptions & {
   onConfirm: () => void;
   onCancel: () => void;
 };
 
-export function ConfirmDialog({
-  visible,
+type Props = CardProps & {
+  visible: boolean;
+};
+
+export function ConfirmDialog({ visible, ...card }: Props) {
+  return (
+    <Modal
+      transparent
+      visible={visible}
+      animationType="fade"
+      statusBarTranslucent
+      onRequestClose={card.onCancel}
+    >
+      <ConfirmCard {...card} />
+    </Modal>
+  );
+}
+
+/** The dialog without its own Modal, for screens that already have one open. */
+export function ConfirmCard({
   title,
   message,
   confirmText = '확인',
@@ -73,50 +90,42 @@ export function ConfirmDialog({
   tone = 'default',
   onConfirm,
   onCancel,
-}: Props) {
+}: CardProps) {
   const isDanger = tone === 'danger';
   return (
-    <Modal
-      transparent
-      visible={visible}
-      animationType="fade"
-      statusBarTranslucent
-      onRequestClose={onCancel}
-    >
-      <Pressable style={styles.backdrop} onPress={onCancel}>
-        <Pressable style={styles.card} onPress={() => undefined}>
-          <Text style={styles.star}>✦</Text>
-          <Text style={styles.title}>{title}</Text>
-          {message ? <Text style={styles.message}>{message}</Text> : null}
-          <View style={styles.actions}>
-            <Pressable
-              accessibilityRole="button"
-              onPress={onCancel}
-              style={({ pressed }) => [
-                styles.button,
-                styles.cancelButton,
-                pressed && interactionStyles.pressedSoft,
-              ]}
-            >
-              <Text style={styles.cancelText}>{cancelText}</Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              onPress={onConfirm}
-              style={({ pressed }) => [
-                styles.button,
-                isDanger ? styles.dangerButton : styles.confirmButton,
-                pressed && interactionStyles.pressed,
-              ]}
-            >
-              <Text style={isDanger ? styles.dangerText : styles.confirmText}>
-                {confirmText}
-              </Text>
-            </Pressable>
-          </View>
-        </Pressable>
+    <Pressable style={styles.backdrop} onPress={onCancel}>
+      <Pressable style={styles.card} onPress={() => undefined}>
+        <Text style={styles.star}>✦</Text>
+        <Text style={styles.title}>{title}</Text>
+        {message ? <Text style={styles.message}>{message}</Text> : null}
+        <View style={styles.actions}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={onCancel}
+            style={({ pressed }) => [
+              styles.button,
+              styles.cancelButton,
+              pressed && interactionStyles.pressedSoft,
+            ]}
+          >
+            <Text style={styles.cancelText}>{cancelText}</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            onPress={onConfirm}
+            style={({ pressed }) => [
+              styles.button,
+              isDanger ? styles.dangerButton : styles.confirmButton,
+              pressed && interactionStyles.pressed,
+            ]}
+          >
+            <Text style={isDanger ? styles.dangerText : styles.confirmText}>
+              {confirmText}
+            </Text>
+          </Pressable>
+        </View>
       </Pressable>
-    </Modal>
+    </Pressable>
   );
 }
 
