@@ -10,13 +10,17 @@ import Animated, {
 import { colors } from '../theme/colors';
 import { DREAM_CARD_ASPECT_RATIO } from './DreamCardFrame';
 
-/** A blank card with its picture and lines where DreamCard draws them. */
-export function LoadingDreamCard({ width }: { width: number }) {
+export function useLoadingGlow() {
   const glow = useSharedValue(1);
   useEffect(() => {
     glow.value = withRepeat(withTiming(0.45, { duration: 700 }), -1, true);
   }, [glow]);
-  const glowing = useAnimatedStyle(() => ({ opacity: glow.value }));
+  return useAnimatedStyle(() => ({ opacity: glow.value }));
+}
+
+/** A blank card with its picture and lines where DreamCard draws them. */
+export function LoadingDreamCard({ width }: { width: number }) {
+  const glowing = useLoadingGlow();
 
   return (
     <View

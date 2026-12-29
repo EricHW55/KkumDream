@@ -78,7 +78,6 @@ export function LoginScreen() {
         <Text style={styles.tagline}>
           하루에 하나, 내가 꾼 꿈을 친구에게 선물해보세요.
         </Text>
-        <LoginAgreement />
 
         {!isGoogleConfigured ? (
           <Text style={styles.setupText}>
@@ -87,6 +86,12 @@ export function LoginScreen() {
               : 'GOOGLE_WEB_CLIENT_ID를 설정하면 Google 로그인이 활성화됩니다.'}
           </Text>
         ) : null}
+      </View>
+
+      <View
+        style={[styles.agreement, { bottom: Math.max(insets.bottom + 12, 28) }]}
+      >
+        <LoginAgreement />
       </View>
     </View>
   );
@@ -162,7 +167,14 @@ const styles = StyleSheet.create({
   },
   footer: {
     gap: 7,
-    marginBottom: 112,
+    marginBottom: 159,
+    alignItems: 'center',
+    zIndex: 1,
+  },
+  agreement: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
     alignItems: 'center',
     zIndex: 1,
   },

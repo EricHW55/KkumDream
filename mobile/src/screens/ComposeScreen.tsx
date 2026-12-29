@@ -55,11 +55,15 @@ import {
   DreamCardLetterPaperBackgroundPreloader,
   POSTCARD_STAMP_VARIANTS,
 } from '../components/DreamCard';
-import { DreamCardFrame } from '../components/DreamCardFrame';
+import {
+  DREAM_CARD_ASPECT_RATIO,
+  DreamCardFrame,
+} from '../components/DreamCardFrame';
 import { ConfirmCard } from '../components/ConfirmDialog';
 import { DreamGenerationAnimation } from '../components/DreamGenerationAnimation';
 import { PassBadge } from '../components/PassBadge';
 import { PaperTextureOverlay } from '../components/PaperTextureOverlay';
+import { PreviewFrame } from '../components/PreviewFrame';
 import { ProfileAvatar } from '../components/ProfileAvatar';
 import { PrimaryButton } from '../components/PrimaryButton';
 import textureSampleAcrylic from '../assets/image-texture-samples/acrylic.webp';
@@ -1790,7 +1794,7 @@ export function ComposeScreen({ navigation }: Props) {
                 { width: texturePreviewImageWidth },
               ]}
             >
-              {IMAGE_TEXTURE_OPTIONS.map(option => (
+              {IMAGE_TEXTURE_OPTIONS.map((option, index) => (
                 <View
                   key={`texture-preview-${option.value}`}
                   style={[
@@ -1798,17 +1802,26 @@ export function ComposeScreen({ navigation }: Props) {
                     { width: texturePreviewImageWidth },
                   ]}
                 >
-                  <Image
-                    resizeMode="cover"
-                    source={IMAGE_TEXTURE_SAMPLE_SOURCES[option.value]}
-                    style={[
-                      styles.texturePreviewImage,
-                      {
-                        width: texturePreviewImageWidth,
-                        height: texturePreviewImageWidth,
-                      },
-                    ]}
-                  />
+                  <PreviewFrame
+                    height={texturePreviewImageWidth}
+                    isActive={index === texturePreviewIndex}
+                    width={texturePreviewImageWidth}
+                  >
+                    {onReady => (
+                      <Image
+                        onLoadEnd={onReady}
+                        resizeMode="cover"
+                        source={IMAGE_TEXTURE_SAMPLE_SOURCES[option.value]}
+                        style={[
+                          styles.texturePreviewImage,
+                          {
+                            width: texturePreviewImageWidth,
+                            height: texturePreviewImageWidth,
+                          },
+                        ]}
+                      />
+                    )}
+                  </PreviewFrame>
                   {isPremiumImageTexture(option.value) ? (
                     <Pressable
                       accessibilityLabel="패스 전용 질감"
@@ -1921,15 +1934,28 @@ export function ComposeScreen({ navigation }: Props) {
                   <View style={styles.letterPaperPreviewStage}>
                     {shouldRenderPreview ? (
                       <>
-                        <DreamCard
-                          dream={previewItem}
-                          initialSide="back"
-                          disableFlip
-                          disableLetterPaperShadow
-                          fillLetterRules
-                          showImageActions={false}
+                        <PreviewFrame
+                          height={
+                            letterPaperPreviewCardWidth /
+                            DREAM_CARD_ASPECT_RATIO
+                          }
+                          isActive={index === letterPaperPreviewIndex}
+                          lines
                           width={letterPaperPreviewCardWidth}
-                        />
+                        >
+                          {onReady => (
+                            <DreamCard
+                              dream={previewItem}
+                              initialSide="back"
+                              disableFlip
+                              disableLetterPaperShadow
+                              fillLetterRules
+                              onLetterPaperReady={onReady}
+                              showImageActions={false}
+                              width={letterPaperPreviewCardWidth}
+                            />
+                          )}
+                        </PreviewFrame>
                         {isPremiumLetterPaper(
                           previewItem.design?.letterPaper ?? 'plain',
                         ) ? (
@@ -1964,7 +1990,9 @@ export function ComposeScreen({ navigation }: Props) {
                           styles.letterPaperPreviewPlaceholder,
                           {
                             width: letterPaperPreviewCardWidth,
-                            height: letterPaperPreviewCardWidth * 1.45,
+                            height:
+                              letterPaperPreviewCardWidth /
+                              DREAM_CARD_ASPECT_RATIO,
                           },
                         ]}
                       />
