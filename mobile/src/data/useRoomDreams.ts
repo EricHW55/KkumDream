@@ -14,8 +14,8 @@ import {
 type Pages = InfiniteData<CachedRoomDreamPage, string | null>;
 
 /**
- * Cards of one room, oldest first. Shared by the room and its card view.
- * Nothing announces a new card, so `poll` looks for one now and then.
+ * Cards of one room, oldest first. Nothing announces a new card, so `poll`
+ * looks for one now and then.
  */
 export function useRoomDreams(roomId: string, poll: boolean) {
   const token = useSessionStore(state => state.token);

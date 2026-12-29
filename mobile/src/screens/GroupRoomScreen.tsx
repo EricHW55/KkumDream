@@ -10,6 +10,7 @@ import {
   ChevronUp,
   Copy,
   GalleryHorizontalEnd,
+  MessageCircle,
   Settings,
   Share2,
   UsersRound,
@@ -20,6 +21,7 @@ import {
   Alert,
   Clipboard,
   FlatList,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -32,6 +34,11 @@ import {
   View,
   type ViewToken,
 } from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { blockUser, reportContent } from '../api/safety';
@@ -46,6 +53,7 @@ import {
   ConnectingNote,
   PendingBubble,
 } from '../components/RoomChat';
+import { SWITCH_MS, TodayCards } from '../components/TodayCards';
 import { readCache, writeCache } from '../data/cache';
 import type { Message } from '../data/chat';
 import {
@@ -103,6 +111,10 @@ export function GroupRoomScreen({ navigation, route }: Props) {
   const [isSavingRoom, setIsSavingRoom] = useState(false);
   const [isLeavingRoom, setIsLeavingRoom] = useState(false);
   const [atBottom, setAtBottom] = useState(true);
+  const [showsCards, setShowsCards] = useState(false);
+  const cardsShown = useSharedValue(0);
+  const chatFade = useAnimatedStyle(() => ({ opacity: 1 - cardsShown.value }));
+  const cardsFade = useAnimatedStyle(() => ({ opacity: cardsShown.value }));
   const [seenKey, setSeenKey] = useState<string>();
   const [upgradeQueue, setUpgradeQueue] = useState<string[]>([]);
   const [upgradedDreamIds, setUpgradedDreamIds] = useState<Set<string>>(
@@ -128,7 +140,13 @@ export function GroupRoomScreen({ navigation, route }: Props) {
   const chat = useRoomChat(
     route.params.groupId,
     token ?? '',
-    isFocused && atBottom && !profileId,
+    isFocused && atBottom && !profileId && !showsCards,
+  );
+  const roomDreams = useRoomDreams(
+    route.params.groupId,
+    isFocused &&
+      (atBottom || showsCards) &&
+      chat.connection !== 'background',
   );
   const {
     dreams,
@@ -138,10 +156,7 @@ export function GroupRoomScreen({ navigation, route }: Props) {
     hasNextPage,
     fetchNextPage,
     refetch: refetchDreams,
-  } = useRoomDreams(
-    route.params.groupId,
-    isFocused && atBottom && chat.connection !== 'background',
-  );
+  } = roomDreams;
   const { needs, timeline } = useMemo(() => {
     const merged = mergeTimeline(
       { items: [...dreams].reverse(), more: hasNextPage },
@@ -425,6 +440,18 @@ export function GroupRoomScreen({ navigation, route }: Props) {
     );
   };
 
+  const switchView = () => {
+    const next = !showsCards;
+    Keyboard.dismiss();
+    setShowsCards(next);
+    cardsShown.value = withTiming(next ? 1 : 0, { duration: SWITCH_MS });
+    // iOS 26 goes back on a swipe from anywhere, which is how the cards are
+    // pulled. The edge swipe stays.
+    navigation.setOptions({
+      fullScreenGestureEnabled: next ? false : undefined,
+    });
+  };
+
   const openSettings = () => {
     setRoomNameDraft(title);
     setRoomError(null);
@@ -554,23 +581,30 @@ export function GroupRoomScreen({ navigation, route }: Props) {
         </View>
         <View style={styles.headerActions}>
           <Pressable
-            accessibilityLabel="오늘의 꿈카드 보기"
+            accessibilityLabel={showsCards ? '채팅 보기' : '오늘의 꿈카드 보기'}
             accessibilityRole="button"
-            onPress={() =>
-              navigation.navigate('TodayCards', {
-                groupId: route.params.groupId,
-              })
-            }
+            onPress={switchView}
             style={({ pressed }) => [
               styles.headerIconButton,
               pressed && interactionStyles.pressed,
             ]}
           >
-            <GalleryHorizontalEnd
-              color={colors.textPrimary}
-              size={21}
-              strokeWidth={2.4}
-            />
+            {showsCards ? (
+              <MessageCircle
+                color={colors.textPrimary}
+                size={21}
+                strokeWidth={2.4}
+              />
+            ) : (
+              // Mirrored, as the cards pile up on the right.
+              <View style={styles.mirrored}>
+                <GalleryHorizontalEnd
+                  color={colors.textPrimary}
+                  size={21}
+                  strokeWidth={2.4}
+                />
+              </View>
+            )}
           </Pressable>
           <Pressable
             accessibilityLabel="멤버 보기"
@@ -601,156 +635,185 @@ export function GroupRoomScreen({ navigation, route }: Props) {
         </View>
       </View>
 
-      <View style={styles.timelineContainer}>
-        <FlatList
-          ref={listRef}
-          data={rows}
-          keyExtractor={row => row.item.key}
-          renderItem={renderRow}
-          inverted
-          maintainVisibleContentPosition={{
-            minIndexForVisible: 0,
-            autoscrollToTopThreshold: 48,
-          }}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-          style={styles.timelineList}
-          onViewableItemsChanged={onViewableItemsChanged}
-          onScrollBeginDrag={pauseDreamUpgradeWork}
-          onScrollEndDrag={resumeDreamUpgradeWork}
-          onMomentumScrollBegin={pauseDreamUpgradeWork}
-          onMomentumScrollEnd={resumeDreamUpgradeWork}
-          onScroll={event =>
-            setAtBottom(event.nativeEvent.contentOffset.y < 50)
+      <View style={styles.body}>
+        {/* Kept mounted, so the draft and the place in the chat survive. */}
+        <Animated.View
+          accessibilityElementsHidden={showsCards}
+          importantForAccessibility={
+            showsCards ? 'no-hide-descendants' : 'auto'
           }
-          scrollEventThrottle={100}
-          onTouchStart={pauseDreamUpgradeWork}
-          onTouchEnd={resumeDreamUpgradeWork}
-          onTouchCancel={resumeDreamUpgradeWork}
-          onEndReached={loadOlder}
-          onEndReachedThreshold={0.6}
-          contentContainerStyle={[
-            styles.messages,
-            // Inverted: the end of the list is the top of the screen, where the
-            // invite code floats over it.
-            isInviteCollapsed ? styles.belowInviteButton : styles.belowInvite,
-            rows.length === 0 && styles.emptyMessages,
-          ]}
-          ListEmptyComponent={
-            isLoading ? (
-              <DreamRoomLoadingState />
-            ) : (
-              <View style={styles.emptyBox}>
-                <Text style={styles.emptyTitle}>첫 이야기를 기다리는 중</Text>
-                <Text style={styles.emptyText}>
-                  초대 코드를 공유해 친구를 초대하고, 꿈카드나 메시지를 건네보세요.
-                </Text>
-              </View>
-            )
-          }
-          ListFooterComponent={
-            isLoadingOlder ? (
-              <ActivityIndicator
-                color={colors.primary}
-                style={styles.olderButton}
-              />
-            ) : needs.chat || needs.dreams ? (
+          pointerEvents={showsCards ? 'none' : 'auto'}
+          style={[styles.body, chatFade]}
+        >
+          <View style={styles.timelineContainer}>
+            <FlatList
+              ref={listRef}
+              data={rows}
+              keyExtractor={row => row.item.key}
+              renderItem={renderRow}
+              inverted
+              maintainVisibleContentPosition={{
+                minIndexForVisible: 0,
+                autoscrollToTopThreshold: 48,
+              }}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              style={styles.timelineList}
+              onViewableItemsChanged={onViewableItemsChanged}
+              onScrollBeginDrag={pauseDreamUpgradeWork}
+              onScrollEndDrag={resumeDreamUpgradeWork}
+              onMomentumScrollBegin={pauseDreamUpgradeWork}
+              onMomentumScrollEnd={resumeDreamUpgradeWork}
+              onScroll={event =>
+                setAtBottom(event.nativeEvent.contentOffset.y < 50)
+              }
+              scrollEventThrottle={100}
+              onTouchStart={pauseDreamUpgradeWork}
+              onTouchEnd={resumeDreamUpgradeWork}
+              onTouchCancel={resumeDreamUpgradeWork}
+              onEndReached={loadOlder}
+              onEndReachedThreshold={0.6}
+              contentContainerStyle={[
+                styles.messages,
+                // Inverted: the end of the list is the top of the screen, where the
+                // invite code floats over it.
+                isInviteCollapsed ? styles.belowInviteButton : styles.belowInvite,
+                rows.length === 0 && styles.emptyMessages,
+              ]}
+              ListEmptyComponent={
+                isLoading ? (
+                  <DreamRoomLoadingState />
+                ) : (
+                  <View style={styles.emptyBox}>
+                    <Text style={styles.emptyTitle}>첫 이야기를 기다리는 중</Text>
+                    <Text style={styles.emptyText}>
+                      초대 코드를 공유해 친구를 초대하고, 꿈카드나 메시지를 건네보세요.
+                    </Text>
+                  </View>
+                )
+              }
+              ListFooterComponent={
+                isLoadingOlder ? (
+                  <ActivityIndicator
+                    color={colors.primary}
+                    style={styles.olderButton}
+                  />
+                ) : needs.chat || needs.dreams ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={loadOlder}
+                    style={styles.olderButton}
+                  >
+                    <Text style={styles.historyLoadingText}>이전 대화 보기</Text>
+                  </Pressable>
+                ) : null
+              }
+            />
+            {atBottom ? null : (
               <Pressable
+                accessibilityLabel={
+                  hasUnseen ? '새 메시지 보기' : '최신 메시지로 이동'
+                }
                 accessibilityRole="button"
-                onPress={loadOlder}
-                style={styles.olderButton}
+                onPress={() => scrollToLatest(true)}
+                style={({ pressed }) => [
+                  styles.latestButton,
+                  pressed && interactionStyles.pressed,
+                ]}
               >
-                <Text style={styles.historyLoadingText}>이전 대화 보기</Text>
+                {hasUnseen ? (
+                  <Text style={styles.latestText}>새 메시지</Text>
+                ) : null}
+                <ArrowDown color={colors.textPrimary} size={19} strokeWidth={2.4} />
               </Pressable>
-            ) : null
-          }
-        />
-        {atBottom ? null : (
-          <Pressable
-            accessibilityLabel={
-              hasUnseen ? '새 메시지 보기' : '최신 메시지로 이동'
-            }
-            accessibilityRole="button"
-            onPress={() => scrollToLatest(true)}
-            style={({ pressed }) => [
-              styles.latestButton,
-              pressed && interactionStyles.pressed,
+            )}
+          </View>
+          {isDenied ? (
+            <Text
+              style={[styles.deniedNote, { marginBottom: insets.bottom + 12 }]}
+            >
+              이 꿈방에 접근할 수 없어요.
+            </Text>
+          ) : (
+            <>
+              {chat.failure ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => chat.refresh.current(chat.failure ?? 'reset')}
+                  style={styles.retryButton}
+                >
+                  <Text style={styles.retryText}>
+                    연결을 확인하고 다시 불러오기
+                  </Text>
+                </Pressable>
+              ) : chat.connection === 'connecting' ? (
+                <ConnectingNote />
+              ) : null}
+              <Composer
+                submit={content => {
+                  chat.send(content);
+                  scrollToLatest(false);
+                }}
+              />
+            </>
+          )}
+        </Animated.View>
+        {showsCards ? (
+          <Animated.View
+            style={[
+              StyleSheet.absoluteFill,
+              { paddingBottom: insets.bottom },
+              cardsFade,
             ]}
           >
-            {hasUnseen ? (
-              <Text style={styles.latestText}>새 메시지</Text>
-            ) : null}
-            <ArrowDown color={colors.textPrimary} size={19} strokeWidth={2.4} />
-          </Pressable>
-        )}
-      </View>
-      {isDenied ? (
-        <Text
-          style={[styles.deniedNote, { marginBottom: insets.bottom + 12 }]}
-        >
-          이 꿈방에 접근할 수 없어요.
-        </Text>
-      ) : (
-        <>
-          {chat.failure ? (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => chat.refresh.current(chat.failure ?? 'reset')}
-              style={styles.retryButton}
-            >
-              <Text style={styles.retryText}>
-                연결을 확인하고 다시 불러오기
-              </Text>
-            </Pressable>
-          ) : chat.connection === 'connecting' ? (
-            <ConnectingNote />
-          ) : null}
-          <Composer
-            submit={content => {
-              chat.send(content);
-              scrollToLatest(false);
-            }}
-          />
-        </>
-      )}
-
-      <View
-        pointerEvents="box-none"
-        style={[
-          styles.inviteOverlay,
-          { top: Math.max(insets.top + 12, 42) + 74 },
-        ]}
-      >
-        {isInviteCollapsed ? (
-          <View style={styles.collapsedInviteWrap}>
-            <Pressable
-              accessibilityLabel="초대 코드 펼치기"
-              accessibilityRole="button"
-              onPress={() => updateInviteCollapsed(false)}
-              style={({ pressed }) => [
-                styles.collapsedInviteButton,
-                pressed && interactionStyles.pressed,
-              ]}
-            >
-              <ChevronDown
-                color={colors.primary}
-                size={20}
-                strokeWidth={2.5}
-              />
-            </Pressable>
-          </View>
-        ) : (
-          <InviteCodeCard
-            inviteCode={room?.inviteCode}
-            onCollapse={() => updateInviteCollapsed(true)}
-            onCopy={copyInviteCode}
-            onShare={shareInviteCode}
-          />
-        )}
-        {inviteStatus && !isInviteCollapsed ? (
-          <Text style={styles.inviteStatus}>{inviteStatus}</Text>
+            <TodayCards
+              members={members}
+              onOpen={openDreamDetail}
+              room={roomDreams}
+            />
+          </Animated.View>
         ) : null}
       </View>
+
+      {showsCards ? null : (
+        <View
+          pointerEvents="box-none"
+          style={[
+            styles.inviteOverlay,
+            { top: Math.max(insets.top + 12, 42) + 74 },
+          ]}
+        >
+          {isInviteCollapsed ? (
+            <View style={styles.collapsedInviteWrap}>
+              <Pressable
+                accessibilityLabel="초대 코드 펼치기"
+                accessibilityRole="button"
+                onPress={() => updateInviteCollapsed(false)}
+                style={({ pressed }) => [
+                  styles.collapsedInviteButton,
+                  pressed && interactionStyles.pressed,
+                ]}
+              >
+                <ChevronDown
+                  color={colors.primary}
+                  size={20}
+                  strokeWidth={2.5}
+                />
+              </Pressable>
+            </View>
+          ) : (
+            <InviteCodeCard
+              inviteCode={room?.inviteCode}
+              onCollapse={() => updateInviteCollapsed(true)}
+              onCopy={copyInviteCode}
+              onShare={shareInviteCode}
+            />
+          )}
+          {inviteStatus && !isInviteCollapsed ? (
+            <Text style={styles.inviteStatus}>{inviteStatus}</Text>
+          ) : null}
+        </View>
+      )}
 
       <Modal
         animationType="fade"
@@ -1228,6 +1291,8 @@ const styles = StyleSheet.create({
     fontSize: 12,
     includeFontPadding: false,
   },
+  body: { flex: 1 },
+  mirrored: { transform: [{ scaleX: -1 }] },
   timelineContainer: {
     flex: 1,
     position: 'relative',

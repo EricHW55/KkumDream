@@ -136,6 +136,6 @@ test('days are divided and quick messages from one person are grouped', () => {
 
 test('the card view holds only today, oldest first', () => {
   const now = new Date(START + 40 * 60000);
-  const list = [dream(-24 * 60), dream(10), dream(30)];
+  const list = [dream(30), dream(-24 * 60), dream(10)];
   expect(todayDreams(list, now).map(d => d.id)).toEqual(['d10', 'd30']);
 });
