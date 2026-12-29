@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -14,24 +14,29 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { fetchDream } from '../api/dreams';
 import { requestJson } from '../api/httpClient';
 import { useSessionStore } from '../store/sessionStore';
 import { colors } from '../theme/colors';
 import { CARD_COLOR_THEMES } from '../theme/dreamDesigns';
 import { interactionStyles } from '../theme/interactions';
 import { handwritingFont } from '../theme/typography';
-import type { DreamDesign } from '../types/dream';
+import type { Dream, DreamDesign } from '../types/dream';
 import { archiveGridStyles, useArchiveGrid } from './archiveGrid';
+import { DreamCard } from './DreamCard';
 import { DreamCardFrame, DREAM_CARD_ASPECT_RATIO } from './DreamCardFrame';
 import { DreamArchivePreview } from './DreamFrontPreview';
 import { useCollection } from './Favorites';
 import { PassBadge } from './PassBadge';
 import { fitText } from '../utils/fitText';
 import { KeyboardPage } from './KeyboardPage';
+import { LoadingDreamCard } from './LoadingDreamCard';
 import { ProfileAvatar } from './ProfileAvatar';
+import { useCardSlide } from './useCardSlide';
 
-type CardFront = {
+export type FeaturedCard = {
   id: string;
   title: string | null;
   imageUrl: string | null;
@@ -43,9 +48,19 @@ type Profile = {
   profileImageUrl: string | null;
   bio: string;
   hasPass: boolean;
-  cards: CardFront[];
+  cards: FeaturedCard[];
 };
-type Props = { roomId?: string; target?: string; close: () => void };
+// The room screen owns the enlarged card, so its back button can close it.
+type Enlarged = {
+  card?: FeaturedCard | null;
+  setCard?: (card: FeaturedCard | null) => void;
+  openDream?: (dream: Dream) => void;
+};
+type Props = {
+  roomId?: string;
+  target?: string;
+  close: () => void;
+} & Enlarged;
 
 export function ShowcaseButton() {
   const [open, setOpen] = useState(false);
@@ -71,7 +86,14 @@ export function ShowcaseButton() {
   );
 }
 
-export function RoomProfile({ roomId, target, close }: Props) {
+export function RoomProfile({
+  roomId,
+  target,
+  close,
+  card = null,
+  setCard = ignorePress,
+  openDream = ignorePress,
+}: Props) {
   const token = useSessionStore(s => s.token);
   const uid = useSessionStore(s => s.userId);
   const insets = useSafeAreaInsets();
@@ -114,19 +136,75 @@ export function RoomProfile({ roomId, target, close }: Props) {
         ) : !profile.data ? (
           <ActivityIndicator color={colors.primary} />
         ) : roomId ? (
-          <PublicProfile profile={profile.data} />
+          <PublicProfile profile={profile.data} setCard={setCard} />
         ) : (
           <Editor profile={profile.data} close={close} />
         )}
       </View>
+      {roomId ? (
+        <EnlargedCard card={card} setCard={setCard} openDream={openDream} />
+      ) : null}
     </KeyboardPage>
   );
 }
 
-function PublicProfile({ profile }: { profile: Profile }) {
-  const [selected, setSelected] = useState<CardFront | null>(null);
+function EnlargedCard({ card, setCard, openDream }: Required<Enlarged>) {
+  const token = useSessionStore(s => s.token);
+  const uid = useSessionStore(s => s.userId);
   const { width } = useWindowDimensions();
-  const size = Math.min(296, width - 64);
+  const size = Math.min(340, width - 32);
+  const clear = useCallback(() => setCard(null), [setCard]);
+  const slide = useCardSlide(card, clear);
+  // Featured cards are public only as a front. The rest arrives if this person
+  // may open the card anyway: they gave it, received it or share its room.
+  const dream = useQuery({
+    queryKey: ['dreams', card?.id, 'featured', uid],
+    queryFn: () => fetchDream(card!.id, token),
+    enabled: Boolean(card),
+    retry: false,
+  });
+  if (!card) return null;
+  return (
+    <Pressable
+      accessibilityLabel="카드 닫기"
+      style={styles.backdrop}
+      onPress={slide.dismiss}
+    >
+      <Animated.View
+        style={[styles.enlarged, slide.style]}
+        {...slide.panHandlers}
+      >
+        {dream.data ? (
+          <DreamCard
+            disableFlip
+            dream={dream.data}
+            loadFullImageProgressively
+            onPress={() => slide.leave(() => openDream(dream.data))}
+            width={size}
+          />
+        ) : dream.isPending ? (
+          <LoadingDreamCard width={size} />
+        ) : (
+          <>
+            <Front card={card} width={size} large />
+            <Text style={styles.hint}>
+              {fitText('편지는 함께 받은 사람만 볼 수 있어요')}
+            </Text>
+          </>
+        )}
+      </Animated.View>
+    </Pressable>
+  );
+}
+
+function PublicProfile({
+  profile,
+  setCard,
+}: {
+  profile: Profile;
+  setCard: (card: FeaturedCard) => void;
+}) {
+  const { width } = useWindowDimensions();
   return (
     <ScrollView contentContainerStyle={styles.stack}>
       <ProfileAvatar
@@ -153,21 +231,12 @@ function PublicProfile({ profile }: { profile: Profile }) {
             key={card.id}
             accessibilityRole="button"
             accessibilityLabel={(card.title || '꿈카드') + ' 크게 보기'}
-            accessibilityState={{ selected: selected === card }}
-            onPress={() => setSelected(selected === card ? null : card)}
+            onPress={() => setCard(card)}
           >
             <Front card={card} width={Math.min(116, (width - 80) / 3)} />
           </Pressable>
         ))}
       </View>
-      {selected ? (
-        <>
-          <Front card={selected} width={size} large />
-          {selected.title ? (
-            <Text style={styles.label}>{fitText(selected.title)}</Text>
-          ) : null}
-        </>
-      ) : null}
     </ScrollView>
   );
 }
@@ -177,14 +246,12 @@ function Front({
   width,
   large,
 }: {
-  card: CardFront;
+  card: FeaturedCard;
   width: number;
   large?: boolean;
 }) {
   const theme = CARD_COLOR_THEMES[card.design.cardColor];
-  const uri = large
-    ? card.imageUrl ?? card.thumbnailUrl
-    : card.thumbnailUrl ?? card.imageUrl;
+  const uri = card.thumbnailUrl ?? card.imageUrl;
   return (
     <DreamCardFrame
       lite
@@ -197,11 +264,13 @@ function Front({
       borderColor={theme.line}
     >
       {uri ? (
-        <Image
-          style={styles.image}
-          resizeMode={large ? 'contain' : 'cover'}
-          source={{ uri }}
-        />
+        <View style={styles.image}>
+          <Image style={styles.fill} source={{ uri }} />
+          {/* Covers the small picture once the full one has downloaded. */}
+          {large && card.imageUrl ? (
+            <Image style={styles.fill} source={{ uri: card.imageUrl }} />
+          ) : null}
+        </View>
       ) : null}
       <Text numberOfLines={2} style={[styles.cardTitle, { color: theme.text }]}>
         {card.title || '꿈카드'}
@@ -432,5 +501,14 @@ const styles = StyleSheet.create({
     borderRadius: 11,
     boxShadow: '0 2px 18px 3px rgba(139, 123, 200, 0.5)',
   },
-  image: { flex: 1, width: '100%', borderRadius: 8 },
+  image: { flex: 1, width: '100%', borderRadius: 8, overflow: 'hidden' },
+  fill: StyleSheet.absoluteFill,
+  backdrop: {
+    ...StyleSheet.absoluteFill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(40, 35, 63, 0.38)',
+  },
+  enlarged: { alignItems: 'center', gap: 14 },
+  hint: { ...handwritingFont('700'), fontSize: 16, color: '#FFFFFF' },
 });

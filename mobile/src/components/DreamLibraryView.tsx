@@ -3,7 +3,6 @@ import {
   FlatList,
   Image,
   Modal,
-  PanResponder,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -22,13 +21,7 @@ import {
 } from 'lucide-react-native';
 import { useIsFocused, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import Animated, {
-  Easing,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from 'react-native-reanimated';
-import { scheduleOnRN } from 'react-native-worklets';
+import Animated from 'react-native-reanimated';
 
 import { readCache, writeCache } from '../data/cache';
 import { applyDreamPreviewToCaches } from '../data/dreamRepository';
@@ -52,6 +45,7 @@ import {
 import { FavoriteButton } from './Favorites';
 import { PullRefresh } from './PullRefresh';
 import { HaloShadow } from './HaloShadow';
+import { useCardSlide } from './useCardSlide';
 
 type LibraryMode = 'archive' | 'calendar';
 type Navigation = NativeStackNavigationProp<RootStackParamList>;
@@ -113,52 +107,18 @@ export function DreamLibraryView({
 }: Props) {
   const navigation = useNavigation<Navigation>();
   const isFocused = useIsFocused();
-  const { width, height: windowHeight } = useWindowDimensions();
+  const { width } = useWindowDimensions();
   const [mode, setMode] = useState<LibraryMode>(() =>
     readLibraryMode(viewModeCacheKey),
   );
   const [selectedDream, setSelectedDream] = useState<Dream | null>(null);
-  const previewTranslateY = useSharedValue(0);
-  const previewCardStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: previewTranslateY.value }],
-  }));
-
-  const navigateToDetail = useCallback(
-    (dream: Dream) => {
+  const clearSelectedDream = useCallback(() => setSelectedDream(null), []);
+  const enlarged = useCardSlide(selectedDream, clearSelectedDream);
+  const openDetail = (dream: Dream) =>
+    enlarged.leave(() => {
       setSelectedDream(null);
       navigation.navigate('DreamDetail', { dream });
-    },
-    [navigation],
-  );
-
-  // Slide the card up off-screen, then hand off to the detail screen.
-  const openDetail = useCallback(
-    (dream: Dream) => {
-      previewTranslateY.value = withTiming(
-        -windowHeight,
-        { duration: 240, easing: Easing.in(Easing.cubic) },
-        finished => {
-          if (finished) {
-            scheduleOnRN(navigateToDetail, dream);
-          }
-        },
-      );
-    },
-    [navigateToDetail, previewTranslateY, windowHeight],
-  );
-
-  // Slide the card down off-screen, then dismiss the preview.
-  const dismissPreview = useCallback(() => {
-    previewTranslateY.value = withTiming(
-      windowHeight,
-      { duration: 220, easing: Easing.in(Easing.cubic) },
-      finished => {
-        if (finished) {
-          scheduleOnRN(setSelectedDream, null);
-        }
-      },
-    );
-  }, [previewTranslateY, windowHeight]);
+    });
   const [selectedDateKeys, setSelectedDateKeys] = useState<string[]>([]);
   const [selectedCalendarMonthKey, setSelectedCalendarMonthKey] = useState<
     string | null
@@ -187,19 +147,6 @@ export function DreamLibraryView({
   const archiveDreamMapRef = useRef<Map<string, Dream>>(new Map());
   const eagerCandidateIdsRef = useRef<string[]>([]);
   const tickGenerationRef = useRef<() => void>(() => undefined);
-  const previewPanResponder = useMemo(
-    () =>
-      PanResponder.create({
-        onMoveShouldSetPanResponder: (_, gesture) =>
-          gesture.dy > 10 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
-        onPanResponderRelease: (_, gesture) => {
-          if (gesture.dy > 80) {
-            dismissPreview();
-          }
-        },
-      }),
-    [dismissPreview],
-  );
   const calendarDreams = mode === 'calendar' ? dreams : EMPTY_DREAMS;
   const groupedDreams = useMemo(
     () => groupDreamsByDate(calendarDreams, calendarLabel),
@@ -338,26 +285,6 @@ export function DreamLibraryView({
     setTimeout(() => tickGenerationRef.current(), SCROLL_SETTLE_MS);
   }, []);
 
-  // Single entry point so the card always starts off-screen below before
-  // sliding up into view, regardless of where the preview was opened from.
-  const handleSelectDream = useCallback(
-    (dream: Dream) => {
-      previewTranslateY.value = windowHeight;
-      setSelectedDream(dream);
-    },
-    [previewTranslateY, windowHeight],
-  );
-
-  useEffect(() => {
-    if (!selectedDream) {
-      return;
-    }
-    previewTranslateY.value = withTiming(0, {
-      duration: 300,
-      easing: Easing.out(Easing.cubic),
-    });
-  }, [previewTranslateY, selectedDream]);
-
   const openMonthPicker = () => {
     setMonthPickerYear(Number(visibleCalendarMonthKey.slice(0, 4)));
     setIsMonthPickerVisible(true);
@@ -462,7 +389,7 @@ export function DreamLibraryView({
     );
 
     if (group.items.length === 1) {
-      handleSelectDream(group.items[0]);
+      setSelectedDream(group.items[0]);
       return;
     }
 
@@ -573,7 +500,7 @@ export function DreamLibraryView({
             <DreamArchivePreview
               dream={item}
               width={archiveCardWidth}
-              onPress={handleSelectDream}
+              onPress={setSelectedDream}
             />
             <FavoriteButton dream={item} overlay />
             </View>
@@ -863,7 +790,7 @@ export function DreamLibraryView({
                       accessibilityRole="button"
                       onPress={() => {
                         setMultiDreamDateGroup(null);
-                        handleSelectDream(dream);
+                        setSelectedDream(dream);
                       }}
                       style={({ pressed }) => [
                         styles.pickerThumbButton,
@@ -917,13 +844,13 @@ export function DreamLibraryView({
         animationType="fade"
         transparent
         visible={selectedDream !== null}
-        onRequestClose={dismissPreview}
+        onRequestClose={enlarged.dismiss}
       >
-        <Pressable style={styles.previewBackdrop} onPress={dismissPreview}>
+        <Pressable style={styles.previewBackdrop} onPress={enlarged.dismiss}>
           {selectedDream ? (
             <Animated.View
-              style={[styles.previewCard, previewCardStyle]}
-              {...previewPanResponder.panHandlers}
+              style={[styles.previewCard, enlarged.style]}
+              {...enlarged.panHandlers}
             >
               <DreamCard
                 disableFlip

@@ -4,8 +4,10 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { captureRef, releaseCapture } from 'react-native-view-shot';
 
 import { uploadDreamFrontPreview } from '../src/api/dreams';
+import { DreamCard } from '../src/components/DreamCard';
 import {
   computeFrontPreviewHash,
+  DreamArchivePreview,
   DreamFrontPreviewGenerator,
   FRONT_PREVIEW_VERSION,
   withGeneratedPreview,
@@ -112,6 +114,43 @@ test('replacing the dream object mid-upload does not upload again', async () => 
   expect(onGenerated).toHaveBeenCalledTimes(1);
   expect(onError).not.toHaveBeenCalled();
   expect(releaseCapture).toHaveBeenCalledWith('file:///preview.png');
+});
+
+const cell = (dream: Dream) => (
+  <DreamArchivePreview dream={dream} width={110} onPress={() => undefined} />
+);
+const hasLiteCard = () => tree!.root.findAllByType(DreamCard).length > 0;
+const bakedImage = () =>
+  tree!.root
+    .findAllByType(Image)
+    .find(image => image.props.source?.uri?.endsWith('-front.webp'));
+
+test('the lite card stays until the new preview has downloaded', async () => {
+  const dream = card('a');
+  await act(async () => {
+    tree = create(cell(dream));
+  });
+  expect(hasLiteCard()).toBe(true);
+
+  await act(async () => tree!.update(cell(baked(dream))));
+  await wait(300);
+  expect(bakedImage()).toBeDefined();
+  expect(hasLiteCard()).toBe(true);
+
+  await act(async () => bakedImage()!.props.onLoad());
+  expect(hasLiteCard()).toBe(false);
+});
+
+test('a preview that is slow to arrive shows the lite card meanwhile', async () => {
+  await act(async () => {
+    tree = create(cell(baked(card('a'))));
+  });
+  expect(hasLiteCard()).toBe(false);
+
+  await wait(300);
+  expect(hasLiteCard()).toBe(true);
+  await act(async () => bakedImage()!.props.onLoad());
+  expect(hasLiteCard()).toBe(false);
 });
 
 const library = (dreams: Dream[]) => (

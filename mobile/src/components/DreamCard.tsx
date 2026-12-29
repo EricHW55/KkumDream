@@ -98,6 +98,7 @@ type Props = {
   initialSide?: 'front' | 'back';
   disableLetterPaperShadow?: boolean;
   fillLetterRules?: boolean;
+  onLetterPaperReady?: () => void;
   onParentScrollEnabledChange?: (enabled: boolean) => void;
   // When true (the sender viewing their own card), show a toggle on the card
   // back that swaps the AI-written letter for the user's original raw input.
@@ -120,6 +121,7 @@ export function DreamCard({
   initialSide = 'front',
   disableLetterPaperShadow = false,
   fillLetterRules = false,
+  onLetterPaperReady,
   onParentScrollEnabledChange,
   canViewOriginal = false,
 }: Props) {
@@ -280,6 +282,12 @@ export function DreamCard({
   const illustratedLetterPaperBackground =
     ILLUSTRATED_LETTER_PAPER_BACKGROUNDS[design.letterPaper];
   const usesIllustratedLetterPaper = Boolean(illustratedLetterPaperBackground);
+  useEffect(() => {
+    // Plain papers have no picture to wait for.
+    if (!usesIllustratedLetterPaper) {
+      onLetterPaperReady?.();
+    }
+  }, [onLetterPaperReady, usesIllustratedLetterPaper]);
   const hasLetterRules =
     !usesIllustratedLetterPaper &&
     design.letterPaper !== 'plain' &&
@@ -1083,6 +1091,7 @@ export function DreamCard({
                       style={styles.letterPaperBakedBackgroundClip}
                     >
                       <Image
+                        onLoadEnd={onLetterPaperReady}
                         resizeMode="stretch"
                         source={illustratedLetterPaperBackground}
                         style={styles.letterPaperBakedBackgroundImage}
