@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, requestJson, requestVoid } from '../api/httpClient';
+import { useSessionStore } from '../store/sessionStore';
+import { readCache, removeCache, writeCache } from './cache';
 import {
   chatPath,
   mergeMessages,
@@ -10,18 +12,24 @@ import {
   type Change,
 } from './chat';
 
-type Delivery = { clientId: string; content: string; error?: string };
+export type Delivery = { clientId: string; content: string; error?: string };
 const limit = 40;
 type Load = Change | 'older';
+type SavedPage = { messages: Message[]; more: boolean };
 
 export function useRoomChat(room: string, token: string, visible = true) {
   const path = chatPath(room);
-  const [messages, setMessages] = useState<Message[]>([]);
+  const uid = useSessionStore(state => state.userId);
+  const cacheKey = 'users:' + uid + ':rooms:' + room + ':chat';
+  // The last page seen, so messages do not pop in between the saved cards.
+  const [saved] = useState(() => readCache<SavedPage>(cacheKey));
+  const [messages, setMessages] = useState<Message[]>(saved?.messages ?? []);
   const [outbox, setOutbox] = useState<Delivery[]>([]);
   const [connection, setConnection] = useState<Connection>('connecting');
   const [failure, setFailure] = useState<Load | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [more, setMore] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [more, setMore] = useState(saved?.more ?? false);
   const [atBottom, setAtBottom] = useState(true);
   const refresh = useRef<(load: Load) => void>(() => {});
   const sending = useRef(new Set<string>());
@@ -33,21 +41,34 @@ export function useRoomChat(room: string, token: string, visible = true) {
     let active = true;
     let running = false;
     let queued: Change | null = null;
+    let wantsOlder = false;
+    let fresh = false;
+    let hasMore = false;
     let stopped = false;
     let generation = 0;
     let retry: ReturnType<typeof setTimeout> | undefined;
 
+    const fetchPage = (cursor: string) =>
+      requestJson<Message[]>(path + '?limit=' + limit + cursor, { token });
+
+    function forget() {
+      setMessages([]);
+      setMore(false);
+      removeCache(cacheKey);
+    }
+
     async function sync(load: Load) {
       if (stopped || !active) return;
       if (running) {
-        if (load !== 'older' && queued !== 'reset') queued = load;
+        if (load === 'older') wantsOlder = true;
+        else if (queued !== 'reset') queued = load;
         return;
       }
       clearTimeout(retry);
-      if (!current.length) load = 'reset';
+      if (!fresh || !current.length) load = 'reset';
       const request = generation;
       running = true;
-      setBusy(true);
+      if (load === 'older') setLoadingOlder(true);
       try {
         const cursor =
           load === 'reset'
@@ -55,16 +76,31 @@ export function useRoomChat(room: string, token: string, visible = true) {
             : load === 'older'
             ? '&before=' + current[current.length - 1].seq
             : '&after=' + current[0].seq;
-        const page = await requestJson<Message[]>(
-          path + '?limit=' + limit + cursor,
-          { token },
-        );
+        let page = await fetchPage(cursor);
         if (stopped || request !== generation) return;
+        let next = page;
+        // Reload as far back as before, or the reader would lose their place.
+        const oldest = current[current.length - 1]?.seq;
+        while (
+          load === 'reset' &&
+          page.length === limit &&
+          oldest < page[limit - 1].seq
+        ) {
+          page = await fetchPage('&before=' + page[limit - 1].seq);
+          if (stopped || request !== generation) return;
+          next = next.concat(page);
+        }
         if (load === 'new') {
           if (page.length === limit && !queued) queued = 'new';
-        } else setMore(page.length === limit);
-        current = load === 'reset' ? page : mergeMessages(current, page);
-        const received = new Set(page.map(m => m.clientId));
+        } else hasMore = page.length === limit;
+        current = load === 'reset' ? next : mergeMessages(current, next);
+        fresh = true;
+        writeCache(cacheKey, {
+          messages: current.slice(0, limit),
+          more: hasMore || current.length > limit,
+        } satisfies SavedPage);
+        setMore(hasMore);
+        const received = new Set(next.map(m => m.clientId));
         setOutbox(old => old.filter(item => !received.has(item.clientId)));
         setMessages(current);
         setFailure(null);
@@ -75,17 +111,21 @@ export function useRoomChat(room: string, token: string, visible = true) {
           [401, 403, 404].includes(error.status)
         ) {
           active = false;
-          setMessages([]);
+          forget();
           setConnection('denied');
         } else setFailure(load);
       } finally {
         running = false;
         if (!stopped) {
-          setBusy(false);
+          setLoadingOlder(false);
+          setLoaded(true);
           if (queued) {
             const next = queued;
             queued = null;
             sync(next);
+          } else if (wantsOlder) {
+            wantsOlder = false;
+            sync('older');
           }
         }
       }
@@ -96,13 +136,13 @@ export function useRoomChat(room: string, token: string, visible = true) {
       if (!active) {
         generation++;
         clearTimeout(retry);
-        if (state === 'denied') setMessages([]);
+        if (state === 'denied') forget();
       }
       setConnection(state);
     });
     // REST remains available during a slow socket handshake.
     retry = setTimeout(() => {
-      if (!running && !current.length) sync('reset');
+      if (!running && !fresh) sync('reset');
     }, 3000);
     return () => {
       stopped = true;
@@ -110,7 +150,7 @@ export function useRoomChat(room: string, token: string, visible = true) {
       stop();
       refresh.current = () => {};
     };
-  }, [room, token, path]);
+  }, [room, token, path, cacheKey]);
 
   useEffect(() => {
     if (
@@ -173,7 +213,8 @@ export function useRoomChat(room: string, token: string, visible = true) {
     connection,
     more,
     failure,
-    busy,
+    loaded,
+    loadingOlder,
     outbox,
     send,
     setAtBottom,

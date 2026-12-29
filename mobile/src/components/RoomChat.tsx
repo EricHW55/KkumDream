@@ -1,346 +1,297 @@
-import { useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  FlatList,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { memo, useEffect, useState } from 'react';
+import { SendHorizontal } from 'lucide-react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { blockUser, reportContent } from '../api/safety';
+
 import type { Message } from '../data/chat';
-import { useRoomChat } from '../data/useRoomChat';
+import type { Delivery } from '../data/useRoomChat';
 import { colors } from '../theme/colors';
+import { interactionStyles } from '../theme/interactions';
+import { handwritingFont } from '../theme/typography';
 import { fitText } from '../utils/fitText';
-import { KeyboardPage } from './KeyboardPage';
+import { useKeyboardShown } from './KeyboardPage';
 import { ProfileAvatar } from './ProfileAvatar';
-import { RoomProfile } from './RoomProfile';
 
-type Props = { room: string; token: string; uid: string; close: () => void };
+const AVATAR_SIZE = 42;
 
-export function RoomChat({ room, token, uid, close }: Props) {
-  const insets = useSafeAreaInsets();
-  const [profile, setProfile] = useState<string | null>(null);
-  const chat = useRoomChat(room, token, !profile);
-  const list = useRef<FlatList<Message>>(null);
+type BubbleProps = {
+  message: Message;
+  mine: boolean;
+  /** Opens or closes a run of messages by one person in the same minute. */
+  first: boolean;
+  last: boolean;
+  onProfile: (userId: string) => void;
+  onReport: (message: Message) => void;
+};
 
-  function safety(message: Message) {
-    async function act(block: boolean) {
-      try {
-        if (block) {
-          await blockUser(message.senderId, token);
-          chat.refresh.current('reset');
-        } else {
-          await reportContent(
-            {
-              targetType: 'chat',
-              targetId: message.id,
-              reason: 'inappropriate',
-            },
-            token,
-          );
-        }
-        Alert.alert(block ? '차단했어요' : '신고를 접수했어요');
-      } catch {
-        Alert.alert('처리하지 못했어요', '이미 처리된 요청인지 확인해 주세요.');
-      }
-    }
-    Alert.alert(
-      message.nickname,
-      '이 메시지를 신고하거나 사용자를 차단할 수 있어요.',
-      [
-        { text: '취소', style: 'cancel' },
-        { text: '메시지 신고', onPress: () => act(false) },
-        { text: '차단', style: 'destructive', onPress: () => act(true) },
-      ],
+export const ChatBubble = memo(function ChatBubble({
+  message,
+  mine,
+  first,
+  last,
+  onProfile,
+  onReport,
+}: BubbleProps) {
+  const openProfile = () => onProfile(message.senderId);
+  const time = last ? (
+    <Text style={styles.meta}>
+      {fitText(
+        new Date(message.createdAt).toLocaleTimeString('ko-KR', {
+          hour: 'numeric',
+          minute: '2-digit',
+        }),
+      )}
+    </Text>
+  ) : null;
+  if (mine) {
+    return (
+      <View style={[styles.row, styles.mine, first && styles.firstRow]}>
+        {time}
+        <View style={[styles.bubble, styles.myBubble]}>
+          <Text style={styles.text}>{fitText(message.content)}</Text>
+        </View>
+      </View>
     );
   }
-  const denied = chat.connection === 'denied';
-  if (profile && !denied)
-    return (
-      <RoomProfile
-        roomId={room}
-        target={profile}
-        close={() => setProfile(null)}
-      />
-    );
   return (
-    <KeyboardPage>
-      <View
-        style={[
-          styles.root,
-          {
-            paddingTop: insets.top + 6,
-            paddingBottom: Math.max(insets.bottom, 10),
-          },
-        ]}
-      >
-        <View style={styles.header}>
-          <Text style={styles.title}>꿈방 대화</Text>
+    <View style={[styles.row, first && styles.firstRow]}>
+      {last ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={message.nickname + ' 프로필'}
+          hitSlop={4}
+          onPress={openProfile}
+        >
+          <ProfileAvatar
+            value={message.profileImageUrl}
+            name={message.nickname}
+            size={AVATAR_SIZE}
+          />
+        </Pressable>
+      ) : (
+        <View style={styles.avatarSpace} />
+      )}
+      <View style={styles.body}>
+        {first ? (
+          <Text
+            accessibilityRole="button"
+            onPress={openProfile}
+            style={styles.name}
+          >
+            {fitText(message.nickname)}
+          </Text>
+        ) : null}
+        <View style={styles.line}>
+          <Pressable
+            accessibilityHint="길게 눌러 신고 또는 차단"
+            onLongPress={() => onReport(message)}
+            style={styles.bubble}
+          >
+            <Text style={styles.text}>{fitText(message.content)}</Text>
+          </Pressable>
+          {time}
+        </View>
+      </View>
+    </View>
+  );
+});
+
+export function PendingBubble({
+  delivery,
+  onDiscard,
+  onRetry,
+}: {
+  delivery: Delivery;
+  onDiscard: () => void;
+  onRetry: () => void;
+}) {
+  return (
+    <View style={[styles.row, styles.mine, styles.firstRow]}>
+      {delivery.error ? (
+        <View style={styles.failed}>
           <Pressable
             accessibilityRole="button"
-            onPress={close}
-            style={styles.button}
+            onPress={onDiscard}
+            style={styles.failedButton}
           >
-            <Text style={styles.label}>닫기</Text>
+            <Text style={styles.meta}>삭제</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            onPress={onRetry}
+            style={styles.failedButton}
+          >
+            <Text style={[styles.meta, styles.error]}>
+              {fitText(delivery.error)}
+            </Text>
           </Pressable>
         </View>
-        {denied ? (
-          <Text style={styles.note}>이 꿈방에 접근할 수 없어요.</Text>
-        ) : (
-          <>
-            {chat.connection === 'connecting' ? (
-              <Text style={styles.note}>실시간 연결 중…</Text>
-            ) : null}
-            {chat.failure ? (
-              <Pressable
-                onPress={() => chat.refresh.current(chat.failure ?? 'reset')}
-                style={styles.button}
-              >
-                <Text style={styles.label}>연결을 확인하고 다시 불러오기</Text>
-              </Pressable>
-            ) : null}
-            <FlatList
-              ref={list}
-              data={chat.messages}
-              keyExtractor={item => item.id}
-              inverted
-              maintainVisibleContentPosition={{
-                minIndexForVisible: 0,
-                autoscrollToTopThreshold: 48,
-              }}
-              keyboardShouldPersistTaps="handled"
-              onScroll={e =>
-                chat.setAtBottom(e.nativeEvent.contentOffset.y < 50)
-              }
-              scrollEventThrottle={100}
-              contentContainerStyle={styles.list}
-              ListHeaderComponent={
-                <>
-                  {chat.outbox.map(item => (
-                    <View key={item.clientId} style={styles.pending}>
-                      <Text style={styles.text}>{fitText(item.content)}</Text>
-                      {item.error ? (
-                        <View style={styles.header}>
-                          <Pressable
-                            style={styles.button}
-                            onPress={() => chat.discard(item.clientId)}
-                          >
-                            <Text style={styles.note}>삭제</Text>
-                          </Pressable>
-                          <Pressable
-                            style={styles.button}
-                            onPress={() =>
-                              chat.send(item.content, item.clientId)
-                            }
-                          >
-                            <Text style={styles.label}>{item.error}</Text>
-                          </Pressable>
-                        </View>
-                      ) : (
-                        <Text style={styles.note}>보내는 중…</Text>
-                      )}
-                    </View>
-                  ))}
-                </>
-              }
-              ListEmptyComponent={
-                !chat.busy && !chat.failure ? (
-                  <Text style={styles.note}>
-                    꿈카드에 담지 못한 이야기를 나눠 보세요.
-                  </Text>
-                ) : null
-              }
-              ListFooterComponent={
-                chat.busy ? (
-                  <ActivityIndicator color={colors.primary} />
-                ) : chat.more ? (
-                  <Pressable
-                    style={styles.button}
-                    onPress={() => chat.refresh.current('older')}
-                  >
-                    <Text style={styles.label}>이전 대화 보기</Text>
-                  </Pressable>
-                ) : null
-              }
-              renderItem={({ item, index }) => {
-                const mine = item.senderId === uid;
-                const date = new Date(item.createdAt);
-                const previous = chat.messages[index + 1];
-                const divider =
-                  !previous ||
-                  date.toDateString() !==
-                    new Date(previous.createdAt).toDateString();
-                return (
-                  <View>
-                    {divider ? (
-                      <Text style={styles.note}>
-                        {date.toLocaleDateString('ko-KR')}
-                      </Text>
-                    ) : null}
-                    <View style={[styles.row, mine && styles.mine]}>
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={item.nickname + ' 프로필'}
-                        style={styles.avatar}
-                        onPress={() => setProfile(item.senderId)}
-                      >
-                        <ProfileAvatar
-                          value={item.profileImageUrl}
-                          name={item.nickname}
-                          size={38}
-                        />
-                      </Pressable>
-                      <View style={[styles.body, mine && styles.right]}>
-                        <Pressable
-                          accessibilityRole="button"
-                          hitSlop={6}
-                          onPress={() => setProfile(item.senderId)}
-                        >
-                          <Text style={styles.label}>
-                            {fitText(item.nickname)}
-                          </Text>
-                        </Pressable>
-                        <Pressable
-                          disabled={mine}
-                          accessibilityHint={
-                            mine ? undefined : '길게 눌러 신고 또는 차단'
-                          }
-                          onLongPress={() => safety(item)}
-                          style={[styles.bubble, mine && styles.myBubble]}
-                        >
-                          <Text style={styles.text}>
-                            {fitText(item.content)}
-                          </Text>
-                        </Pressable>
-                        <Text style={styles.meta}>
-                          {fitText(
-                            date.toLocaleTimeString('ko-KR', {
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            }) + (mine ? ' · 전송됨' : ''),
-                          )}
-                        </Text>
-                      </View>
-                    </View>
-                  </View>
-                );
-              }}
-            />
-            <Composer
-              submit={s => {
-                chat.send(s);
-                list.current?.scrollToOffset({ offset: 0, animated: false });
-              }}
-            />
-          </>
-        )}
+      ) : (
+        <Text style={styles.meta}>보내는 중…</Text>
+      )}
+      <View style={[styles.bubble, styles.myBubble, styles.unsent]}>
+        <Text style={styles.text}>{fitText(delivery.content)}</Text>
       </View>
-    </KeyboardPage>
+    </View>
   );
 }
 
-function Composer({ submit }: { submit: (value: string) => void }) {
+/** Shown only when the connection takes a while, so opening a room is calm. */
+export function ConnectingNote() {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setLate(true), 2500);
+    return () => clearTimeout(timer);
+  }, []);
+  return late ? <Text style={styles.note}>실시간 연결 중…</Text> : null;
+}
+
+export function Composer({ submit }: { submit: (value: string) => void }) {
+  const insets = useSafeAreaInsets();
+  const keyboardShown = useKeyboardShown();
   const [text, setText] = useState('');
   const ready = !!text.trim() && text.trim().split('\n').length <= 9;
   return (
-    <View style={styles.composer}>
+    <View
+      style={[
+        styles.composer,
+        keyboardShown
+          ? styles.overKeyboard
+          : { paddingBottom: Math.max(insets.bottom, 10) },
+      ]}
+    >
       <TextInput
         multiline
         maxLength={300}
         value={text}
         onChangeText={setText}
         placeholder="메시지 남기기"
+        placeholderTextColor={colors.textMuted}
         accessibilityLabel="메시지, 최대 300자"
         style={styles.input}
       />
       <Pressable
         disabled={!ready}
+        accessibilityLabel="보내기"
         accessibilityRole="button"
         accessibilityState={{ disabled: !ready }}
-        style={[styles.button, ready && styles.myBubble]}
+        style={({ pressed }) => [
+          styles.send,
+          !ready && styles.sendDisabled,
+          pressed && interactionStyles.pressed,
+        ]}
         onPress={() => {
           submit(text);
           setText('');
         }}
       >
-        <Text style={styles.label}>전송</Text>
+        <SendHorizontal
+          color={ready ? '#FFFFFF' : colors.textMuted}
+          size={21}
+          strokeWidth={2.4}
+        />
       </Pressable>
     </View>
   );
 }
+
 const styles = StyleSheet.create({
-  root: { backgroundColor: colors.background, flex: 1 },
-  header: {
+  row: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
+    alignItems: 'flex-end',
+    gap: 8,
+    paddingTop: 4,
   },
-  title: { fontSize: 21, fontWeight: '700', color: colors.textPrimary },
-  button: {
-    minWidth: 48,
-    minHeight: 48,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 12,
-  },
-  note: {
+  firstRow: { paddingTop: 14 },
+  mine: { justifyContent: 'flex-end' },
+  avatarSpace: { width: AVATAR_SIZE },
+  body: { flex: 1 },
+  line: { flexDirection: 'row', alignItems: 'flex-end', gap: 6 },
+  name: {
+    alignSelf: 'flex-start',
+    marginBottom: 6,
+    marginLeft: 2,
     color: colors.textSecondary,
-    fontSize: 14,
-    textAlign: 'center',
-    marginVertical: 10,
+    ...handwritingFont('700'),
+    fontSize: 13,
+    includeFontPadding: false,
   },
-  list: { paddingVertical: 12, paddingHorizontal: 14 },
-  row: { flexDirection: 'row', gap: 6, marginVertical: 7 },
-  mine: { flexDirection: 'row-reverse' },
-  avatar: {
-    width: 48,
-    height: 48,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  body: { maxWidth: '78%', alignItems: 'flex-start', gap: 5 },
-  right: { alignItems: 'flex-end' },
-  label: { fontWeight: '600', fontSize: 15, color: colors.textPrimary },
-  text: { fontSize: 16, lineHeight: 23, color: colors.textPrimary },
-  meta: { fontSize: 12, color: colors.textSecondary },
   bubble: {
-    backgroundColor: colors.cardBase,
-    paddingVertical: 10,
+    // Long messages wrap here and still leave room for the time.
+    flexShrink: 1,
+    maxWidth: '76%',
+    paddingVertical: 9,
     paddingHorizontal: 14,
     borderWidth: 1,
     borderColor: colors.divider,
     borderRadius: 18,
+    backgroundColor: colors.cardBase,
   },
   myBubble: {
     backgroundColor: colors.lavenderTint,
     borderColor: colors.lavenderTint,
   },
-  pending: {
-    backgroundColor: colors.lavenderMist,
-    alignSelf: 'flex-end',
-    marginVertical: 6,
-    padding: 10,
-    borderRadius: 16,
-    maxWidth: '85%',
-  },
-  composer: { flexDirection: 'row', alignItems: 'center', padding: 12, gap: 8 },
-  input: {
-    minHeight: 48,
-    maxHeight: 118,
-    flex: 1,
-    fontSize: 16,
-    borderRadius: 18,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    backgroundColor: colors.cardBase,
+  unsent: { opacity: 0.6 },
+  text: {
     color: colors.textPrimary,
+    ...handwritingFont('500'),
+    fontSize: 17,
+    lineHeight: 24,
+  },
+  meta: {
+    marginBottom: 2,
+    color: colors.textSecondary,
+    ...handwritingFont('500'),
+    fontSize: 12,
+  },
+  failed: { flexDirection: 'row' },
+  failedButton: {
+    minHeight: 44,
+    minWidth: 44,
+    paddingHorizontal: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  error: { color: '#B84A68' },
+  note: {
+    paddingVertical: 6,
+    textAlign: 'center',
+    color: colors.textSecondary,
+    ...handwritingFont('500'),
+    fontSize: 13,
+  },
+  composer: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 8,
+    paddingTop: 8,
+    paddingHorizontal: 14,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.divider,
+    backgroundColor: colors.background,
+  },
+  overKeyboard: { paddingBottom: 8 },
+  input: {
+    flex: 1,
+    minHeight: 46,
+    maxHeight: 118,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
     borderWidth: 1,
     borderColor: colors.divider,
+    borderRadius: 23,
+    backgroundColor: colors.cardBase,
+    color: colors.textPrimary,
+    ...handwritingFont('500'),
+    fontSize: 17,
   },
+  send: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.primary,
+  },
+  sendDisabled: { backgroundColor: colors.lavenderMist },
 });

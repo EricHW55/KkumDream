@@ -1,29 +1,27 @@
-import { RoomChat } from '../components/RoomChat';
 import { RoomProfile } from '../components/RoomProfile';
-import { PullRefresh, refreshOptions } from '../components/PullRefresh';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useFocusEffect } from '@react-navigation/native';
-import type { InfiniteData } from '@tanstack/react-query';
-import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useFocusEffect, useIsFocused } from '@react-navigation/native';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  ArrowDown,
   ChevronDown,
   ChevronLeft,
   ChevronUp,
   Copy,
+  GalleryHorizontalEnd,
   Settings,
-  MessageCircle,
   Share2,
   UsersRound,
   X,
 } from 'lucide-react-native';
 import {
+  ActivityIndicator,
+  Alert,
   Clipboard,
   FlatList,
   KeyboardAvoidingView,
   Modal,
-  type NativeScrollEvent,
-  type NativeSyntheticEvent,
   Platform,
   Pressable,
   Share,
@@ -36,21 +34,34 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { blockUser, reportContent } from '../api/safety';
 import { DreamCard } from '../components/DreamCard';
 import { DREAM_CARD_ASPECT_RATIO } from '../components/DreamCardFrame';
+import { KeyboardPage } from '../components/KeyboardPage';
 import { PaperTextureOverlay } from '../components/PaperTextureOverlay';
 import { ProfileAvatar } from '../components/ProfileAvatar';
-import { readCache, writeCache } from '../data/cache';
 import {
-  getCachedRoomDreamPage,
+  ChatBubble,
+  Composer,
+  ConnectingNote,
+  PendingBubble,
+} from '../components/RoomChat';
+import { readCache, writeCache } from '../data/cache';
+import type { Message } from '../data/chat';
+import {
   getCachedRooms,
-  type CachedRoomDreamPage,
   leaveGroupRoom,
-  loadRoomDreamPage,
   loadRooms,
   updateGroupRoom,
 } from '../data/dreamRepository';
 import { getDisplayMember } from '../data/members';
+import {
+  layoutTimeline,
+  mergeTimeline,
+  type TimelineRow,
+} from '../data/timeline';
+import { useRoomChat, type Delivery } from '../data/useRoomChat';
+import { useRoomDreams } from '../data/useRoomDreams';
 import type { RootStackParamList } from '../navigation/types';
 import { useSessionStore } from '../store/sessionStore';
 import { colors } from '../theme/colors';
@@ -58,41 +69,41 @@ import { interactionStyles } from '../theme/interactions';
 import { handwritingFont, fontFamily } from '../theme/typography';
 import type { Dream } from '../types/dream';
 import type { GroupMember } from '../types/group';
-import { isImagePending, orderByDistance, toDateKey } from '../utils/dreams';
+import { orderByDistance } from '../utils/dreams';
 import { buildInviteMessage } from '../utils/inviteMessage';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'GroupRoom'>;
+type Row =
+  | TimelineRow
+  | { item: { kind: 'pending'; key: string; delivery: Delivery } };
 const INVITE_COLLAPSED_CACHE_PREFIX = 'ui:group-room:invite-collapsed';
 
 export function GroupRoomScreen({ navigation, route }: Props) {
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
+  const isFocused = useIsFocused();
   const token = useSessionStore(state => state.token);
   const sessionUserId = useSessionStore(state => state.userId);
-  const dreamListRef = useRef<FlatList<Dream>>(null);
-  const shouldScrollToLatestRef = useRef(false);
-  const preserveOnRefresh = useRef(false);
-  const wantsOlderRef = useRef(false);
-  const lastLatestDreamIdRef = useRef<string | null>(null);
-  const savedScrollOffsetRef = useRef(0);
-  const pendingScrollRestoreOffsetRef = useRef<number | null>(null);
-  const scrollRetryTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
+  const listRef = useRef<FlatList<Row>>(null);
+  const wantsOlderDreamsRef = useRef(false);
   const viewableIdsRef = useRef<string[]>([]);
   const isTimelineInputActiveRef = useRef(false);
   const upgradeResumeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
   const [isSettingsVisible, setIsSettingsVisible] = useState(false);
-  const [chatOpen, setChatOpen] = useState(false);
   const [profileId, setProfileId] = useState<string | null>(null);
   const [isMembersVisible, setIsMembersVisible] = useState(false);
   const [roomNameDraft, setRoomNameDraft] = useState('');
   const [roomError, setRoomError] = useState<string | null>(null);
   const [inviteStatus, setInviteStatus] = useState<string | null>(null);
-  const [isInviteCollapsed, setIsInviteCollapsed] = useState(true);
-  const [isRoomContentHydrated, setIsRoomContentHydrated] = useState(false);
+  const [isInviteCollapsed, setIsInviteCollapsed] = useState(() =>
+    readInviteCollapsedState(route.params.groupId, sessionUserId),
+  );
   const [isSavingRoom, setIsSavingRoom] = useState(false);
   const [isLeavingRoom, setIsLeavingRoom] = useState(false);
+  const [atBottom, setAtBottom] = useState(true);
+  const [seenKey, setSeenKey] = useState<string>();
   const [upgradeQueue, setUpgradeQueue] = useState<string[]>([]);
   const [upgradedDreamIds, setUpgradedDreamIds] = useState<Set<string>>(
     () => new Set(),
@@ -101,15 +112,10 @@ export function GroupRoomScreen({ navigation, route }: Props) {
     () => ['rooms', sessionUserId, token] as const,
     [sessionUserId, token],
   );
-  const dreamsQueryKey = useMemo(
-    () =>
-      ['rooms', route.params.groupId, 'dreams', sessionUserId, token] as const,
-    [route.params.groupId, sessionUserId, token],
-  );
   const { data: rooms = [], refetch: refetchRooms } = useQuery({
     queryKey: roomsQueryKey,
     queryFn: () => loadRooms(token, sessionUserId),
-    enabled: isRoomContentHydrated,
+    initialData: () => getCachedRooms(sessionUserId),
     staleTime: 0,
     refetchOnMount: false,
   });
@@ -119,34 +125,42 @@ export function GroupRoomScreen({ navigation, route }: Props) {
     room?.description ??
     route.params.description ??
     '오늘 꿈카드 0개';
-  const {
-    data: dreamPages,
-    isFetching: fetchingDreams,
-    fetchNextPage,
-    hasNextPage,
-    isFetchingNextPage,
-    refetch: refetchDreams,
-  } = useInfiniteQuery({
-    queryKey: dreamsQueryKey,
-    queryFn: ({ pageParam }) =>
-      loadRoomDreamPage(route.params.groupId, token, sessionUserId, pageParam),
-    enabled: isRoomContentHydrated,
-    initialPageParam: null as string | null,
-    getNextPageParam: lastPage => lastPage.nextCursor ?? undefined,
-    staleTime: 0,
-    refetchOnMount: false,
-    refetchInterval: query =>
-      hasPendingImage(flattenRoomDreamPages(query.state.data?.pages)) ? 5000 : false,
-  });
-  const visibleDreams = useMemo(
-    () =>
-      isRoomContentHydrated
-        ? flattenRoomDreamPages(dreamPages?.pages)
-        : [],
-    [dreamPages?.pages, isRoomContentHydrated],
+  const chat = useRoomChat(
+    route.params.groupId,
+    token ?? '',
+    isFocused && atBottom && !profileId,
   );
-  const latestVisibleDreamId = visibleDreams[visibleDreams.length - 1]?.id ?? null;
-  const shouldShowTimelineLoading = !isRoomContentHydrated;
+  const {
+    dreams,
+    isPending: areDreamsPending,
+    isFetching: isFetchingDreams,
+    isFetchingNextPage,
+    hasNextPage,
+    fetchNextPage,
+    refetch: refetchDreams,
+  } = useRoomDreams(
+    route.params.groupId,
+    isFocused && atBottom && chat.connection !== 'background',
+  );
+  const { needs, timeline } = useMemo(() => {
+    const merged = mergeTimeline(
+      { items: [...dreams].reverse(), more: hasNextPage },
+      { items: chat.messages, more: chat.more },
+    );
+    return { needs: merged.needs, timeline: layoutTimeline(merged.items) };
+  }, [chat.messages, chat.more, dreams, hasNextPage]);
+  const rows = useMemo<Row[]>(
+    () => [
+      ...chat.outbox.map(delivery => ({
+        item: { kind: 'pending' as const, key: delivery.clientId, delivery },
+      })),
+      ...timeline,
+    ],
+    [chat.outbox, timeline],
+  );
+  const isDenied = chat.connection === 'denied';
+  const isLoading = areDreamsPending || (!chat.loaded && !isDenied);
+  const isLoadingOlder = chat.loadingOlder || isFetchingNextPage;
   const members = useMemo(
     () =>
       (room?.members ?? []).length > 0
@@ -157,23 +171,85 @@ export function GroupRoomScreen({ navigation, route }: Props) {
     [room?.members, room?.memberIds, sessionUserId],
   );
 
+  useFocusEffect(
+    useCallback(() => {
+      refetchRooms({ cancelRefetch: false }).catch(() => undefined);
+      // A modal would stay on top of a card opened from a notification.
+      return () => setProfileId(null);
+    }, [refetchRooms]),
+  );
+
+  // A friend who writes may have sent a card just before, and a restored
+  // connection may have missed some. Cards have no signal of their own.
+  const latestMessage = chat.messages[0];
+  const latestFriendSeq =
+    latestMessage && latestMessage.senderId !== sessionUserId
+      ? latestMessage.seq
+      : null;
+  const isLive = chat.connection === 'live';
+  useEffect(() => {
+    if (isLive) {
+      refetchDreams({ cancelRefetch: false }).catch(() => undefined);
+    }
+  }, [isLive, latestFriendSeq, refetchDreams]);
+
+  // Keeps the "오늘 꿈카드 N개" line in step with the cards on screen.
+  const latestDreamId = dreams[dreams.length - 1]?.id;
+  useEffect(() => {
+    if (latestDreamId) {
+      refetchRooms({ cancelRefetch: false }).catch(() => undefined);
+    }
+  }, [latestDreamId, refetchRooms]);
+
+  const newestKey = rows[0]?.item.key;
+  useEffect(() => {
+    if (atBottom) {
+      setSeenKey(newestKey);
+    }
+  }, [atBottom, newestKey]);
+  const hasUnseen = !atBottom && newestKey !== seenKey;
+
+  const loadOlder = () => {
+    if (needs.chat) {
+      chat.refresh.current('older');
+    }
+    if (needs.dreams) {
+      if (isFetchingDreams) {
+        wantsOlderDreamsRef.current = true;
+      } else {
+        fetchNextPage({ cancelRefetch: false }).catch(() => undefined);
+      }
+    }
+  };
+
+  // A refresh in flight swallows the request for older cards, so ask again.
+  useEffect(() => {
+    if (!wantsOlderDreamsRef.current || isFetchingDreams) {
+      return;
+    }
+    wantsOlderDreamsRef.current = false;
+    if (needs.dreams) {
+      fetchNextPage({ cancelRefetch: false }).catch(() => undefined);
+    }
+  }, [fetchNextPage, isFetchingDreams, needs.dreams]);
+
   const updateDreamUpgradeQueue = useCallback(() => {
     if (isTimelineInputActiveRef.current) {
       return;
     }
     setUpgradeQueue(
       orderByDistance(
-        visibleDreams.map(dream => dream.id),
+        dreams.map(dream => dream.id),
         viewableIdsRef.current,
       ),
     );
-  }, [visibleDreams]);
+  }, [dreams]);
 
   // FlatList does not allow swapping this callback, so it reads through a ref.
   const updateDreamUpgradeQueueRef = useRef(updateDreamUpgradeQueue);
   const onViewableItemsChanged = useRef(
-    ({ viewableItems }: { viewableItems: ViewToken<Dream>[] }) => {
-      viewableIdsRef.current = viewableItems.map(({ item }) => item.id);
+    ({ viewableItems }: { viewableItems: ViewToken<Row>[] }) => {
+      viewableIdsRef.current = viewableItems.map(({ item }) => item.item.key);
       updateDreamUpgradeQueueRef.current();
     },
   ).current;
@@ -199,35 +275,8 @@ export function GroupRoomScreen({ navigation, route }: Props) {
     }, 80);
   }, [clearUpgradeResumeTimer, updateDreamUpgradeQueue]);
 
-  const handleTimelineScroll = useCallback(
-    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      const offset = event.nativeEvent.contentOffset.y;
-      savedScrollOffsetRef.current = offset;
-      // Negative offsets are the iOS pull-to-refresh gesture, not a page request.
-      wantsOlderRef.current = offset >= 0 && offset <= 180;
-      if (wantsOlderRef.current && hasNextPage && !fetchingDreams) {
-        wantsOlderRef.current = false;
-        shouldScrollToLatestRef.current = false;
-        fetchNextPage({ cancelRefetch: false }).catch(() => undefined);
-      }
-    },
-    [fetchNextPage, hasNextPage, fetchingDreams],
-  );
-
-  // Reaching the top during another fetch emits no further scroll events there.
   useEffect(() => {
-    if (!wantsOlderRef.current || !hasNextPage || fetchingDreams) {
-      return;
-    }
-    wantsOlderRef.current = false;
-    if (savedScrollOffsetRef.current <= 180) {
-      shouldScrollToLatestRef.current = false;
-      fetchNextPage({ cancelRefetch: false }).catch(() => undefined);
-    }
-  }, [fetchNextPage, fetchingDreams, hasNextPage]);
-
-  useEffect(() => {
-    const dreamIds = new Set(visibleDreams.map(dream => dream.id));
+    const dreamIds = new Set(dreams.map(dream => dream.id));
     setUpgradedDreamIds(current => {
       const next = new Set<string>();
       current.forEach(id => {
@@ -237,14 +286,7 @@ export function GroupRoomScreen({ navigation, route }: Props) {
       });
       return next;
     });
-  }, [visibleDreams]);
-
-  useEffect(() => {
-    setUpgradeQueue([]);
-    setUpgradedDreamIds(new Set());
-    viewableIdsRef.current = [];
-    savedScrollOffsetRef.current = 0;
-  }, [route.params.groupId]);
+  }, [dreams]);
 
   useEffect(() => {
     updateDreamUpgradeQueueRef.current = updateDreamUpgradeQueue;
@@ -285,177 +327,103 @@ export function GroupRoomScreen({ navigation, route }: Props) {
     };
   }, [upgradedDreamIds, upgradeQueue]);
 
-  const clearScrollRetryTimers = useCallback(() => {
-    scrollRetryTimersRef.current.forEach(timer => {
-      clearTimeout(timer);
-    });
-    scrollRetryTimersRef.current = [];
-  }, []);
-
-  const scrollToLatestDream = useCallback(() => {
-    if (visibleDreams.length === 0) {
-      clearScrollRetryTimers();
-      return;
-    }
-
-    clearScrollRetryTimers();
-
-    const scrollToEnd = () => {
-      if (!shouldScrollToLatestRef.current) {
-        return;
-      }
-      dreamListRef.current?.scrollToEnd({ animated: false });
-    };
-
-    requestAnimationFrame(scrollToEnd);
-    [80, 220].forEach(delay => {
-      const timer = setTimeout(scrollToEnd, delay);
-      scrollRetryTimersRef.current.push(timer);
-    });
-  }, [clearScrollRetryTimers, visibleDreams.length]);
-
-  const restoreSavedScrollPosition = useCallback(() => {
-    const offset = pendingScrollRestoreOffsetRef.current;
-    if (offset === null || visibleDreams.length === 0) {
-      return;
-    }
-
-    shouldScrollToLatestRef.current = false;
-    clearScrollRetryTimers();
-
-    const scrollToOffset = () => {
-      dreamListRef.current?.scrollToOffset({
-        animated: false,
-        offset: Math.max(0, offset),
-      });
-    };
-
-    requestAnimationFrame(scrollToOffset);
-    [80, 220].forEach(delay => {
-      const timer = setTimeout(scrollToOffset, delay);
-      scrollRetryTimersRef.current.push(timer);
-    });
-    const finishTimer = setTimeout(() => {
-      if (pendingScrollRestoreOffsetRef.current === offset) {
-        pendingScrollRestoreOffsetRef.current = null;
-      }
-    }, 320);
-    scrollRetryTimersRef.current.push(finishTimer);
-  }, [clearScrollRetryTimers, visibleDreams.length]);
-
-  const handleTimelineLayout = () => {
-    if (pendingScrollRestoreOffsetRef.current !== null) {
-      restoreSavedScrollPosition();
-    } else if (shouldScrollToLatestRef.current) {
-      scrollToLatestDream();
-    }
-  };
-
-  useEffect(() => clearScrollRetryTimers, [clearScrollRetryTimers]);
-
   useEffect(() => clearUpgradeResumeTimer, [clearUpgradeResumeTimer]);
 
-  useEffect(() => {
-    if (pendingScrollRestoreOffsetRef.current !== null) {
-      shouldScrollToLatestRef.current = false;
-      restoreSavedScrollPosition();
-      return;
-    }
-
-    if (latestVisibleDreamId === null) {
-      lastLatestDreamIdRef.current = null;
-      return;
-    }
-
-    if (latestVisibleDreamId === lastLatestDreamIdRef.current) {
-      return;
-    }
-
-    lastLatestDreamIdRef.current = latestVisibleDreamId;
-    if (preserveOnRefresh.current) {
-      preserveOnRefresh.current = false;
-      return;
-    }
-    shouldScrollToLatestRef.current = true;
-    scrollToLatestDream();
-  }, [
-    latestVisibleDreamId,
-    restoreSavedScrollPosition,
-    route.params.groupId,
-    scrollToLatestDream,
-  ]);
-
-  useFocusEffect(
-    useCallback(() => {
-      let isCancelled = false;
-      const shouldRestoreScroll =
-        pendingScrollRestoreOffsetRef.current !== null;
-      preserveOnRefresh.current = false;
-      setIsRoomContentHydrated(false);
-      setIsInviteCollapsed(true);
-      setUpgradeQueue([]);
-      setUpgradedDreamIds(new Set());
-      isTimelineInputActiveRef.current = false;
-      clearUpgradeResumeTimer();
-      shouldScrollToLatestRef.current = false;
-      clearScrollRetryTimers();
-
-      const cachedRooms = getCachedRooms(sessionUserId);
-      const cachedDreamPage = getCachedRoomDreamPage(
-        route.params.groupId,
-        sessionUserId,
-      );
-      const cachedDreams = cachedDreamPage.dreams;
-      queryClient.setQueryData(roomsQueryKey, cachedRooms);
-      queryClient.setQueryData(
-        dreamsQueryKey,
-        buildCachedRoomDreamInfiniteData(cachedDreamPage),
-      );
-      setIsInviteCollapsed(
-        readInviteCollapsedState(route.params.groupId, sessionUserId),
-      );
-      setIsRoomContentHydrated(true);
-      shouldScrollToLatestRef.current =
-        !shouldRestoreScroll && cachedDreams.length > 0;
-
-      refetchRooms({ cancelRefetch: false }).catch(() => undefined);
-      refetchDreams({ cancelRefetch: false })
-        .then(result => {
-          if (isCancelled) {
-            return;
+  const { refresh: chatRefresh } = chat;
+  const reportMessage = useCallback(
+    (message: Message) => {
+      async function act(block: boolean) {
+        if (!token) {
+          return;
+        }
+        try {
+          if (block) {
+            await blockUser(message.senderId, token);
+            chatRefresh.current('reset');
+            refetchDreams().catch(() => undefined);
+          } else {
+            await reportContent(
+              {
+                targetType: 'chat',
+                targetId: message.id,
+                reason: 'inappropriate',
+              },
+              token,
+            );
           }
-
-          const nextDreams = flattenRoomDreamPages(result.data?.pages);
-          shouldScrollToLatestRef.current =
-            !shouldRestoreScroll && nextDreams.length > 0;
-        })
-        .catch(() => undefined);
-
-      return () => {
-        isCancelled = true;
-        setChatOpen(false);
-        setProfileId(null);
-        setIsRoomContentHydrated(false);
-        setIsInviteCollapsed(true);
-        setUpgradeQueue([]);
-        setUpgradedDreamIds(new Set());
-        isTimelineInputActiveRef.current = false;
-        clearUpgradeResumeTimer();
-        shouldScrollToLatestRef.current = false;
-        clearScrollRetryTimers();
-      };
-    }, [
-      clearScrollRetryTimers,
-      dreamsQueryKey,
-      queryClient,
-      refetchDreams,
-      refetchRooms,
-      route.params.groupId,
-      roomsQueryKey,
-      clearUpgradeResumeTimer,
-      sessionUserId,
-    ]),
+          Alert.alert(block ? '차단했어요' : '신고를 접수했어요');
+        } catch {
+          Alert.alert(
+            '처리하지 못했어요',
+            '이미 처리된 요청인지 확인해 주세요.',
+          );
+        }
+      }
+      Alert.alert(
+        message.nickname,
+        '이 메시지를 신고하거나 사용자를 차단할 수 있어요.',
+        [
+          { text: '취소', style: 'cancel' },
+          { text: '메시지 신고', onPress: () => act(false) },
+          { text: '차단', style: 'destructive', onPress: () => act(true) },
+        ],
+      );
+    },
+    [chatRefresh, refetchDreams, token],
   );
+
+  const scrollToLatest = (animated: boolean) =>
+    listRef.current?.scrollToOffset({ offset: 0, animated });
+
+  const openDreamDetail = useCallback(
+    (dream: Dream) => navigation.navigate('DreamDetail', { dream }),
+    [navigation],
+  );
+
+  const renderRow = ({ item: row }: { item: Row }) => {
+    if (!('dateKey' in row)) {
+      const { delivery } = row.item;
+      return (
+        <PendingBubble
+          delivery={delivery}
+          onDiscard={() => chat.discard(delivery.clientId)}
+          onRetry={() => chat.send(delivery.content, delivery.clientId)}
+        />
+      );
+    }
+    const { item, dateKey, first, last } = row;
+    return (
+      <View>
+        {dateKey ? (
+          <View style={styles.roomDateDivider}>
+            <View style={styles.roomDateDividerLine} />
+            <Text style={styles.roomDateDividerText}>
+              {formatRoomDateLabel(dateKey)}
+            </Text>
+            <View style={styles.roomDateDividerLine} />
+          </View>
+        ) : null}
+        {item.kind === 'dream' ? (
+          <DreamMessage
+            dream={item.dream}
+            isUpgraded={upgradedDreamIds.has(item.dream.id)}
+            members={members}
+            onPress={openDreamDetail}
+            onProfile={setProfileId}
+          />
+        ) : (
+          <ChatBubble
+            message={item.message}
+            mine={item.message.senderId === sessionUserId}
+            first={first}
+            last={last}
+            onProfile={setProfileId}
+            onReport={reportMessage}
+          />
+        )}
+      </View>
+    );
+  };
 
   const openSettings = () => {
     setRoomNameDraft(title);
@@ -526,11 +494,6 @@ export function GroupRoomScreen({ navigation, route }: Props) {
     }
   };
 
-  const closeChat = () => {
-    setChatOpen(false);
-    refetchRooms({ cancelRefetch: false });
-  };
-
   const copyInviteCode = () => {
     if (!room?.inviteCode) {
       setInviteStatus('복사할 초대 코드가 없어요.');
@@ -569,17 +532,8 @@ export function GroupRoomScreen({ navigation, route }: Props) {
     );
   };
 
-  const openDreamDetail = useCallback(
-    (dream: Dream) => {
-      pendingScrollRestoreOffsetRef.current = savedScrollOffsetRef.current;
-      shouldScrollToLatestRef.current = false;
-      clearScrollRetryTimers();
-      navigation.navigate('DreamDetail', { dream });
-    },
-    [clearScrollRetryTimers, navigation],
-  );
-
   return (
+    <KeyboardPage>
     <View style={[styles.root, { paddingTop: Math.max(insets.top + 12, 42) }]}>
       <PaperTextureOverlay />
       <View style={styles.header}>
@@ -599,17 +553,25 @@ export function GroupRoomScreen({ navigation, route }: Props) {
           <Text style={styles.subtitle}>{description}</Text>
         </View>
         <View style={styles.headerActions}>
-          {token && sessionUserId ? (
-            <Pressable
-              accessibilityLabel={room?.unreadCount ? '꿈방 대화, 새 메시지' : '꿈방 대화'}
-              accessibilityRole="button"
-              onPress={() => setChatOpen(true)}
-              style={styles.headerIconButton}
-            >
-              <MessageCircle color={colors.textPrimary} size={21} />
-              {room?.unreadCount ? <View style={styles.chatDot} /> : null}
-            </Pressable>
-          ) : null}
+          <Pressable
+            accessibilityLabel="오늘의 꿈카드 보기"
+            accessibilityRole="button"
+            onPress={() =>
+              navigation.navigate('TodayCards', {
+                groupId: route.params.groupId,
+              })
+            }
+            style={({ pressed }) => [
+              styles.headerIconButton,
+              pressed && interactionStyles.pressed,
+            ]}
+          >
+            <GalleryHorizontalEnd
+              color={colors.textPrimary}
+              size={21}
+              strokeWidth={2.4}
+            />
+          </Pressable>
           <Pressable
             accessibilityLabel="멤버 보기"
             accessibilityRole="button"
@@ -639,116 +601,118 @@ export function GroupRoomScreen({ navigation, route }: Props) {
         </View>
       </View>
 
-      {chatOpen && token && sessionUserId ? (
-        <Modal statusBarTranslucent navigationBarTranslucent onRequestClose={closeChat}>
-          <RoomChat room={route.params.groupId} token={token} uid={sessionUserId} close={closeChat} />
-        </Modal>
-      ) : null}
       <View style={styles.timelineContainer}>
         <FlatList
-          refreshControl={
-            <PullRefresh
-              busy={isFetchingNextPage}
-              reload={() => {
-                preserveOnRefresh.current = true;
-                shouldScrollToLatestRef.current = false;
-                clearScrollRetryTimers();
-                return Promise.all([
-                refetchRooms(refreshOptions),
-                refetchDreams(refreshOptions),
-                ]);
-              }}
-            />
-          }
-          ref={dreamListRef}
-          data={visibleDreams}
-          keyExtractor={item => item.id}
-          maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+          ref={listRef}
+          data={rows}
+          keyExtractor={row => row.item.key}
+          renderItem={renderRow}
+          inverted
+          maintainVisibleContentPosition={{
+            minIndexForVisible: 0,
+            autoscrollToTopThreshold: 48,
+          }}
           showsVerticalScrollIndicator={false}
-          style={[
-            styles.timelineList,
-          ]}
-          onContentSizeChange={() => {
-            if (pendingScrollRestoreOffsetRef.current !== null) {
-              restoreSavedScrollPosition();
-              return;
-            }
-            if (!shouldScrollToLatestRef.current) {
-              return;
-            }
-            scrollToLatestDream();
-          }}
-          onLayout={handleTimelineLayout}
+          keyboardShouldPersistTaps="handled"
+          style={styles.timelineList}
           onViewableItemsChanged={onViewableItemsChanged}
-          onScrollBeginDrag={() => {
-            pauseDreamUpgradeWork();
-            pendingScrollRestoreOffsetRef.current = null;
-            shouldScrollToLatestRef.current = false;
-            clearScrollRetryTimers();
-          }}
+          onScrollBeginDrag={pauseDreamUpgradeWork}
           onScrollEndDrag={resumeDreamUpgradeWork}
           onMomentumScrollBegin={pauseDreamUpgradeWork}
           onMomentumScrollEnd={resumeDreamUpgradeWork}
-          onScroll={handleTimelineScroll}
-          scrollEventThrottle={16}
+          onScroll={event =>
+            setAtBottom(event.nativeEvent.contentOffset.y < 50)
+          }
+          scrollEventThrottle={100}
           onTouchStart={pauseDreamUpgradeWork}
           onTouchEnd={resumeDreamUpgradeWork}
           onTouchCancel={resumeDreamUpgradeWork}
+          onEndReached={loadOlder}
+          onEndReachedThreshold={0.6}
           contentContainerStyle={[
             styles.messages,
-            visibleDreams.length === 0 && styles.emptyMessages,
+            // Inverted: the end of the list is the top of the screen, where the
+            // invite code floats over it.
+            isInviteCollapsed ? styles.belowInviteButton : styles.belowInvite,
+            rows.length === 0 && styles.emptyMessages,
           ]}
           ListEmptyComponent={
-            shouldShowTimelineLoading ? (
+            isLoading ? (
               <DreamRoomLoadingState />
             ) : (
               <View style={styles.emptyBox}>
-                <Text style={styles.emptyTitle}>첫 꿈카드를 기다리는 중</Text>
+                <Text style={styles.emptyTitle}>첫 이야기를 기다리는 중</Text>
                 <Text style={styles.emptyText}>
-                  초대 코드를 공유해 친구를 초대하고, 첫 꿈카드를 건네보세요.
+                  초대 코드를 공유해 친구를 초대하고, 꿈카드나 메시지를 건네보세요.
                 </Text>
               </View>
             )
           }
-          ListHeaderComponent={
-            visibleDreams.length > 0 ? (
-              <View>
-                {isFetchingNextPage ? (
-                  <Text style={styles.historyLoadingText}>
-                    이전 꿈카드를 불러오고 있어요
-                  </Text>
-                ) : null}
-              </View>
-            ) : null
-          }
           ListFooterComponent={
-            visibleDreams.length > 0 ? (
-              <View style={{ height: insets.bottom + 22 }} />
+            isLoadingOlder ? (
+              <ActivityIndicator
+                color={colors.primary}
+                style={styles.olderButton}
+              />
+            ) : needs.chat || needs.dreams ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={loadOlder}
+                style={styles.olderButton}
+              >
+                <Text style={styles.historyLoadingText}>이전 대화 보기</Text>
+              </Pressable>
             ) : null
           }
-          renderItem={({ item, index }) => {
-            const previousDream = visibleDreams[index - 1];
-            const currentDateKey = getDreamDateKey(item);
-            const previousDateKey = previousDream
-              ? getDreamDateKey(previousDream)
-              : null;
-            return (
-              <DreamMessage
-                dateLabel={
-                  currentDateKey !== previousDateKey
-                    ? formatRoomDateLabel(currentDateKey)
-                    : null
-                }
-                dream={item}
-                isUpgraded={upgradedDreamIds.has(item.id)}
-                members={members}
-                onPress={openDreamDetail}
-                onProfile={setProfileId}
-              />
-            );
-          }}
         />
+        {atBottom ? null : (
+          <Pressable
+            accessibilityLabel={
+              hasUnseen ? '새 메시지 보기' : '최신 메시지로 이동'
+            }
+            accessibilityRole="button"
+            onPress={() => scrollToLatest(true)}
+            style={({ pressed }) => [
+              styles.latestButton,
+              pressed && interactionStyles.pressed,
+            ]}
+          >
+            {hasUnseen ? (
+              <Text style={styles.latestText}>새 메시지</Text>
+            ) : null}
+            <ArrowDown color={colors.textPrimary} size={19} strokeWidth={2.4} />
+          </Pressable>
+        )}
       </View>
+      {isDenied ? (
+        <Text
+          style={[styles.deniedNote, { marginBottom: insets.bottom + 12 }]}
+        >
+          이 꿈방에 접근할 수 없어요.
+        </Text>
+      ) : (
+        <>
+          {chat.failure ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => chat.refresh.current(chat.failure ?? 'reset')}
+              style={styles.retryButton}
+            >
+              <Text style={styles.retryText}>
+                연결을 확인하고 다시 불러오기
+              </Text>
+            </Pressable>
+          ) : chat.connection === 'connecting' ? (
+            <ConnectingNote />
+          ) : null}
+          <Composer
+            submit={content => {
+              chat.send(content);
+              scrollToLatest(false);
+            }}
+          />
+        </>
+      )}
 
       <View
         pointerEvents="box-none"
@@ -936,6 +900,7 @@ export function GroupRoomScreen({ navigation, route }: Props) {
         )}
       </Modal>
     </View>
+    </KeyboardPage>
   );
 }
 
@@ -950,7 +915,6 @@ function DreamRoomLoadingState() {
 }
 
 const DreamMessage = memo(function DreamMessage({
-  dateLabel,
   dream,
   isUpgraded,
   members,
@@ -958,7 +922,6 @@ const DreamMessage = memo(function DreamMessage({
   onProfile,
 }: {
   onProfile: (id: string) => void;
-  dateLabel: string | null;
   dream: Dream;
   isUpgraded: boolean;
   members: GroupMember[];
@@ -981,14 +944,6 @@ const DreamMessage = memo(function DreamMessage({
   const handlePress = useCallback(() => onPress(dream), [onPress, dream]);
 
   return (
-    <View>
-      {dateLabel ? (
-        <View style={styles.roomDateDivider}>
-          <View style={styles.roomDateDividerLine} />
-          <Text style={styles.roomDateDividerText}>{dateLabel}</Text>
-          <View style={styles.roomDateDividerLine} />
-        </View>
-      ) : null}
       <View style={[styles.messageRow, isMine && styles.myMessageRow]}>
         {!isMine ? (
           <Pressable accessibilityRole="button" accessibilityLabel={senderName + ' 프로필'} hitSlop={4} onPress={() => onProfile(dream.giverId)}>
@@ -1032,7 +987,6 @@ const DreamMessage = memo(function DreamMessage({
           </View>
         </View>
       </View>
-    </View>
   );
 });
 
@@ -1099,14 +1053,6 @@ function InviteCodeCard({
   );
 }
 
-function hasPendingImage(dreams?: Dream[]) {
-  return dreams?.some(isImagePending) ?? false;
-}
-
-function getDreamDateKey(dream: Dream) {
-  return toDateKey(dream.givenAt ?? dream.createdAt);
-}
-
 function formatRoomDateLabel(dateKey: string) {
   if (dateKey === 'unknown') {
     return '날짜 없음';
@@ -1148,26 +1094,6 @@ function writeInviteCollapsedState(
   writeCache(inviteCollapsedCacheKey(roomId, userId), value);
 }
 
-function buildCachedRoomDreamInfiniteData(page: CachedRoomDreamPage): InfiniteData<CachedRoomDreamPage, string | null> {
-  return {
-    pages: [page],
-    pageParams: [null],
-  };
-}
-
-function flattenRoomDreamPages(pages?: CachedRoomDreamPage[]) {
-  if (!pages?.length) {
-    return [];
-  }
-
-  const merged = new Map<string, Dream>();
-  [...pages].reverse().forEach(page => {
-    page.dreams.forEach(dream => {
-      merged.set(dream.id, dream);
-    });
-  });
-  return Array.from(merged.values());
-}
 
 const styles = StyleSheet.create({
   root: {
@@ -1208,7 +1134,6 @@ const styles = StyleSheet.create({
     ...handwritingFont('700'),
     fontSize: 12,
   },
-  chatDot: { position: 'absolute', top: 3, right: 4, width: 10, height: 10, borderRadius: 5, backgroundColor: colors.primary },
   headerActions: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
@@ -1325,16 +1250,60 @@ const styles = StyleSheet.create({
   },
   messages: {
     paddingHorizontal: 16,
-    paddingTop: 14,
-    paddingBottom: 0,
-    gap: 22,
-  },
-  emptyMessages: {
+    paddingVertical: 14,
+    // Inverted, so this puts a short conversation at the top.
     flexGrow: 1,
+    justifyContent: 'flex-end',
+  },
+  belowInviteButton: { paddingBottom: 58 },
+  belowInvite: { paddingBottom: 84 },
+  emptyMessages: {
     justifyContent: 'center',
   },
+  olderButton: {
+    minHeight: 48,
+    justifyContent: 'center',
+  },
+  latestButton: {
+    position: 'absolute',
+    right: 16,
+    bottom: 12,
+    minWidth: 44,
+    height: 44,
+    borderRadius: 22,
+    paddingHorizontal: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: colors.cardBase,
+    borderWidth: 1,
+    borderColor: colors.divider,
+  },
+  latestText: {
+    color: colors.textPrimary,
+    ...handwritingFont('700'),
+    fontSize: 14,
+    includeFontPadding: false,
+  },
+  retryButton: {
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  retryText: {
+    color: colors.textPrimary,
+    ...handwritingFont('700'),
+    fontSize: 14,
+  },
+  deniedNote: {
+    paddingVertical: 14,
+    textAlign: 'center',
+    color: colors.textSecondary,
+    ...handwritingFont('700'),
+    fontSize: 14,
+  },
   historyLoadingText: {
-    marginBottom: 10,
     textAlign: 'center',
     color: colors.textMuted,
     ...handwritingFont('700'),
@@ -1342,8 +1311,7 @@ const styles = StyleSheet.create({
     includeFontPadding: false,
   },
   roomDateDivider: {
-    marginTop: 4,
-    marginBottom: 14,
+    marginTop: 26,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
@@ -1360,6 +1328,8 @@ const styles = StyleSheet.create({
     includeFontPadding: false,
   },
   messageRow: {
+    paddingTop: 18,
+    paddingBottom: 6,
     flexDirection: 'row',
     alignItems: 'flex-end',
     gap: 8,
