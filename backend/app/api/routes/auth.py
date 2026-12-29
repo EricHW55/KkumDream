@@ -167,7 +167,7 @@ async def upload_profile_image(
     )
     image_url = await store_profile_image(user_id, image_bytes)
     user = await update_user_profile(session, user_id, None, image_url)
-    await delete_profile_image(previous_profile_image_url, keep_url=image_url)
+    await delete_profile_image(user_id, previous_profile_image_url, keep_url=image_url)
     return UserOut.model_validate(user)
 
 
