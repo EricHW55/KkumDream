@@ -1566,6 +1566,8 @@ _LEGAL_PAGE_STYLE = """
     }
     h1 { margin: 0 0 6px; font-size: clamp(28px, 5vw, 42px); line-height: 1.2; }
     h2 { margin: 30px 0 10px; font-size: 20px; }
+    h3 { margin: 24px 0 8px; font-size: 17px; }
+    li + li { margin-top: 6px; }
     p, li { color: var(--muted); }
     ul, ol { padding-left: 22px; }
     a { color: var(--accent); font-weight: 700; }
@@ -1580,7 +1582,7 @@ _LEGAL_PAGE_STYLE = """
 """
 
 # Bump when the policy/terms text materially changes.
-_PRIVACY_LAST_UPDATED = "2026년 12월 29일"
+_PRIVACY_LAST_UPDATED = "2026년 12월 30일"
 _TERMS_LAST_UPDATED = "2026년 12월 29일"
 
 
@@ -1632,6 +1634,9 @@ def build_privacy_policy_html(app_name: str, support_email: str) -> str:
         <li><strong>Apple 로그인</strong> — 회원 인증.</li>
         <li><strong>Google 로그인</strong> — 회원 인증.</li>
         <li><strong>Firebase Cloud Messaging (Google)</strong> — 푸시 알림 발송.</li>
+        <li><strong>Fly.io</strong> — 서버 운영.</li>
+        <li><strong>Supabase</strong> — 계정, 꿈카드, 댓글, 채팅 등 서비스 데이터베이스 보관.</li>
+        <li><strong>Cloudflare R2</strong> — 꿈카드 이미지와 프로필 이미지 보관.</li>
         <li><strong>Anthropic (Claude)</strong> — 이용자가 적은 꿈 메모와 선택한 무드·어체·분량을 받아 카드 문장과 그림 설명을 작성.</li>
         <li><strong>Replicate</strong> — 위에서 만든 그림 설명을 받아 카드 이미지를 생성.</li>
         <li><strong>Apple App Store / Google Play</strong> — 구독 결제 처리.</li>
@@ -1640,6 +1645,50 @@ def build_privacy_policy_html(app_name: str, support_email: str) -> str:
       <p>
         꿈 메모는 이용자가 앱에서 AI 전송에 동의한 경우에만 Anthropic과 Replicate로 전달되며, 이름·이메일 등 계정 정보는 함께 보내지 않습니다.
         동의하지 않으면 AI 카드 만들기를 제외한 기능을 이용할 수 있습니다.
+      </p>
+
+      <h3>개인정보의 국외 이전</h3>
+      <p>
+        서비스 제공에 필요한 개인정보의 처리와 보관을 아래 해외 업체에 맡깁니다.
+        정보는 이용자가 해당 기능을 사용할 때 암호화된 통신으로 전송됩니다.
+      </p>
+      <ul>
+        <li>
+          <strong>Fly.io</strong> (미국 업체, 서버 위치 일본 도쿄 · compliance@fly.io)<br />
+          이전 항목: 서비스 이용 중 서버가 처리하는 1항의 정보<br />
+          목적: 서버 운영<br />
+          보유 기간: 처리에 필요한 동안
+        </li>
+        <li>
+          <strong>Cloudflare, Inc.</strong> (미국 등 Cloudflare가 데이터를 보관하는 국가 · privacyquestions@cloudflare.com)<br />
+          이전 항목: 꿈카드 이미지, 프로필 이미지<br />
+          목적: 이미지 보관과 전송<br />
+          보유 기간: 서비스가 해당 이미지를 삭제할 때까지
+        </li>
+        <li>
+          <strong>Anthropic PBC</strong> (미국 · privacy@anthropic.com)<br />
+          이전 항목: 꿈 메모, 선택한 무드·어체·분량<br />
+          목적: 카드 문장과 그림 설명 작성<br />
+          보유 기간: 30일 이내 삭제. 이용 정책 위반으로 분류된 내용은 Anthropic 정책에 따라 더 오래 보관될 수 있습니다.
+        </li>
+        <li>
+          <strong>Replicate, LLC</strong> (미국 · privacy@replicate.com)<br />
+          이전 항목: 꿈 메모로 만든 그림 설명<br />
+          목적: 카드 이미지 생성<br />
+          보유 기간: 기본 설정에 따라 약 1시간 뒤 삭제
+        </li>
+        <li>
+          <strong>Google LLC</strong> (미국 등 Google이 시설을 운영하는 국가 ·
+          <a href="https://firebase.google.com/support/troubleshooter/contact">Firebase 문의</a>)<br />
+          이전 항목: 기기 토큰, 꿈카드 제목이 포함된 알림 내용<br />
+          목적: 푸시 알림 발송<br />
+          보유 기간: 기기 식별 정보는 삭제를 요청한 뒤 180일 이내 삭제
+        </li>
+      </ul>
+      <p>
+        <strong>이전 거부 방법:</strong> AI 전송은 앱의 동의 창에서 동의하지 않으면 되고, 푸시 알림은 기기 설정에서 끌 수 있습니다.
+        이미 한 동의를 거두거나 다른 이전을 거부하려면 8항의 이메일로 알려 주세요.
+        Fly.io와 Cloudflare로의 이전은 서비스 운영에 꼭 필요하므로, 거부하면 서비스를 이용할 수 없습니다.
       </p>
 
       <h2>4. 보관 및 삭제</h2>
