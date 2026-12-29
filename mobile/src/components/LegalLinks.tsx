@@ -14,6 +14,16 @@ export function LegalLinks() {
   );
 }
 
+/** Shown with every sign-in button: signing in accepts these terms. */
+export function LoginAgreement() {
+  return (
+    <View style={styles.agreement}>
+      <Text style={styles.agreementText}>계속하면 아래 약관에 동의하게 돼요</Text>
+      <LegalLinks />
+    </View>
+  );
+}
+
 function LegalLink({ label, url }: { label: string; url: string }) {
   return (
     <Pressable
@@ -34,6 +44,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     marginTop: 2,
+  },
+  agreement: {
+    alignItems: 'center',
+    marginTop: 4,
+  },
+  agreementText: {
+    color: colors.textMuted,
+    fontFamily: fontFamily.handwritten,
+    fontSize: 13,
+    textAlign: 'center',
   },
   linkText: {
     color: colors.primaryDark,

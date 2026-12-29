@@ -14,6 +14,7 @@ from app.models.group import Group, GroupMember
 from app.models.safety import UserBlock
 from app.models.social import Favorite, FeaturedDream, RoomProfile
 from app.models.user import DeviceToken, User
+from app.services.apple_auth_service import revoke_apple_access
 
 
 async def get_user(session: AsyncSession, user_id: UUID) -> User | None:
@@ -77,6 +78,8 @@ async def delete_user_account(session: AsyncSession, user_id: UUID) -> None:
         )
     )
 
+    apple_refresh_token = user.apple_refresh_token
+    user.apple_refresh_token = None
     user.nickname = "탈퇴한 사용자"
     user.email = None
     user.profile_image_url = None
@@ -84,6 +87,8 @@ async def delete_user_account(session: AsyncSession, user_id: UUID) -> None:
     user.provider_user_id = f"deleted:{user.id}"
     user.deleted_at = now
     await session.commit()
+    if apple_refresh_token:
+        await revoke_apple_access(apple_refresh_token)
 
 
 async def _delete_user_drafts(session: AsyncSession, user_id: UUID) -> None:
@@ -146,9 +151,10 @@ async def get_or_create_social_user(
     provider: str,
     provider_user_id: str,
     *,
-    email: str,
-    nickname: str | None = None,
+    email: str | None,
+    nickname: str,
     profile_image_url: str | None = None,
+    apple_refresh_token: str | None = None,
 ) -> User:
     stmt = select(User).where(
         User.provider == provider,
@@ -157,11 +163,12 @@ async def get_or_create_social_user(
     user = await session.scalar(stmt)
     if user is None:
         user = User(
-            nickname=(nickname or email)[: User.nickname.type.length],
+            nickname=nickname[: User.nickname.type.length],
             email=email,
             profile_image_url=profile_image_url,
             provider=provider,
             provider_user_id=provider_user_id,
+            apple_refresh_token=apple_refresh_token,
         )
         session.add(user)
         try:
@@ -176,8 +183,9 @@ async def get_or_create_social_user(
             await session.refresh(user)
             return user
 
-    user.email = email
+    user.email = email or user.email
     user.profile_image_url = user.profile_image_url or profile_image_url
+    user.apple_refresh_token = apple_refresh_token or user.apple_refresh_token
     await session.commit()
     await session.refresh(user)
     return user

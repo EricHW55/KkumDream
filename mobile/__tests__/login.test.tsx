@@ -1,8 +1,16 @@
 import React from 'react';
-import { Text } from 'react-native';
+import { Linking, Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+  AppleButton,
+  appleAuth,
+} from '@invertase/react-native-apple-authentication';
 import { GoogleSignin } from '@react-native-google-signin/google-signin';
 
+import { PRIVACY_POLICY_URL, TERMS_OF_SERVICE_URL } from '../src/config/env';
+import { ClaimDreamScreen } from '../src/screens/ClaimDreamScreen';
+import { JoinRoomScreen } from '../src/screens/JoinRoomScreen';
 import { LoginScreen } from '../src/screens/LoginScreen';
 import { useSessionStore } from '../src/store/sessionStore';
 
@@ -22,6 +30,7 @@ const reply = (body: unknown, status = 200) =>
 
 let tree: ReactTestRenderer;
 let network: jest.SpyInstance;
+const client = new QueryClient();
 
 beforeEach(async () => {
   jest.useFakeTimers();
@@ -56,6 +65,108 @@ async function pressGoogle() {
     await jest.advanceTimersByTimeAsync(20000);
   });
 }
+
+async function pressApple() {
+  await act(async () => {
+    tree.root.findByType(AppleButton).props.onPress();
+    await jest.advanceTimersByTimeAsync(20000);
+  });
+}
+
+const appleCredential = (fullName: object | null) => ({
+  identityToken: 'apple-identity-token',
+  authorizationCode: 'apple-code',
+  nonce: 'raw-nonce',
+  fullName,
+});
+
+test.each([
+  [{ familyName: '김', givenName: '달님' }, '김달님'],
+  [{ familyName: 'Moon', givenName: 'Luna' }, 'Luna Moon'],
+  [{ familyName: null, givenName: null }, null],
+  [null, null],
+])('Apple sign-in starts a session (name %j)', async (name, fullName) => {
+  (appleAuth.performRequest as jest.Mock).mockResolvedValueOnce(
+    appleCredential(name),
+  );
+  network.mockImplementation(async () => reply(session));
+
+  await pressApple();
+
+  const [url, request] = network.mock.calls[0];
+  expect(url).toMatch(/\/auth\/apple$/);
+  expect(JSON.parse(request.body)).toEqual({
+    identityToken: 'apple-identity-token',
+    authorizationCode: 'apple-code',
+    nonce: 'raw-nonce',
+    fullName,
+  });
+  expect(useSessionStore.getState().token).toBe('app-token');
+});
+
+test('closing the Apple window shows no error', async () => {
+  (appleAuth.performRequest as jest.Mock).mockRejectedValueOnce(
+    Object.assign(new Error('The operation couldn’t be completed.'), {
+      code: '1001',
+    }),
+  );
+
+  await pressApple();
+
+  expect(network).not.toHaveBeenCalled();
+  expect(texts()).not.toMatch(/completed|못했어요/);
+});
+
+test('an Apple failure is explained in Korean', async () => {
+  (appleAuth.performRequest as jest.Mock).mockRejectedValueOnce(
+    Object.assign(new Error('The operation couldn’t be completed.'), {
+      code: '1000',
+    }),
+  );
+
+  await pressApple();
+
+  expect(texts()).toContain('로그인하지 못했어요');
+});
+
+test.each([
+  ['login', <LoginScreen key="l" />],
+  [
+    'room invite',
+    <JoinRoomScreen
+      key="j"
+      navigation={{} as never}
+      route={{ params: { inviteCode: 'DREAM-ABC123' } } as never}
+    />,
+  ],
+  [
+    'card link',
+    <ClaimDreamScreen
+      key="c"
+      navigation={{} as never}
+      route={{ params: { claim: 'tok' } } as never}
+    />,
+  ],
+])('the %s screen offers Apple and the terms being accepted', async (_, screen) => {
+  const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+  await act(async () => {
+    tree.update(<QueryClientProvider client={client}>{screen}</QueryClientProvider>);
+  });
+
+  expect(tree.root.findAllByType(AppleButton)).toHaveLength(1);
+  expect(texts()).toContain('계속하면 아래 약관에 동의하게 돼요');
+  tree.root
+    .findAll(
+      node =>
+        node.props.accessibilityRole === 'link' &&
+        typeof node.props.onPress === 'function',
+    )
+    .forEach(link => link.props.onPress());
+  expect(new Set(openURL.mock.calls.flat())).toEqual(
+    new Set([TERMS_OF_SERVICE_URL, PRIVACY_POLICY_URL]),
+  );
+  openURL.mockRestore();
+});
 
 test('closing the Google window shows no error', async () => {
   (GoogleSignin.signIn as jest.Mock).mockResolvedValueOnce({

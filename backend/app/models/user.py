@@ -26,6 +26,7 @@ class User(Base):
     suspended_until: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    apple_refresh_token: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class DeviceToken(Base):

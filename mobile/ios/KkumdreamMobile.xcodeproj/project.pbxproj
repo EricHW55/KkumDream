@@ -26,6 +26,7 @@
 		13B07F961A680F5B00A75B9A /* KkumdreamMobile.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = KkumdreamMobile.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		13B07FB51A68108700A75B9A /* Images.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = Images.xcassets; path = KkumdreamMobile/Images.xcassets; sourceTree = "<group>"; };
 		A20000000000000000000006 /* GoogleService-Info.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = GoogleService-Info.plist; path = KkumdreamMobile/GoogleService-Info.plist; sourceTree = "<group>"; };
+		B40100000000000000000003 /* KkumdreamMobile.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; name = KkumdreamMobile.entitlements; path = KkumdreamMobile/KkumdreamMobile.entitlements; sourceTree = "<group>"; };
 		13B07FB61A68108700A75B9A /* Info.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = Info.plist; path = KkumdreamMobile/Info.plist; sourceTree = "<group>"; };
 		13B07FB81A68108700A75B9A /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = PrivacyInfo.xcprivacy; path = KkumdreamMobile/PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		A20100000000000000000001 /* NanumAGiSaRangCe.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = NanumAGiSaRangCe.ttf; path = ../src/assets/fonts/NanumAGiSaRangCe.ttf; sourceTree = "<group>"; };
@@ -71,6 +72,7 @@
 				B40100000000000000000002 /* MorningReminderBridge.m */,
 				A20000000000000000000006 /* GoogleService-Info.plist */,
 				13B07FB61A68108700A75B9A /* Info.plist */,
+				B40100000000000000000003 /* KkumdreamMobile.entitlements */,
 				81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */,
 				13B07FB81A68108700A75B9A /* PrivacyInfo.xcprivacy */,
 			);
@@ -293,7 +295,8 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
-				CURRENT_PROJECT_VERSION = 16;
+				CODE_SIGN_ENTITLEMENTS = KkumdreamMobile/KkumdreamMobile.entitlements;
+				CURRENT_PROJECT_VERSION = 17;
 				ENABLE_BITCODE = NO;
 				INFOPLIST_FILE = KkumdreamMobile/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.1;
@@ -323,7 +326,8 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
-				CURRENT_PROJECT_VERSION = 16;
+				CODE_SIGN_ENTITLEMENTS = KkumdreamMobile/KkumdreamMobile.entitlements;
+				CURRENT_PROJECT_VERSION = 17;
 				INFOPLIST_FILE = KkumdreamMobile/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.1;
 				LD_RUNPATH_SEARCH_PATHS = (

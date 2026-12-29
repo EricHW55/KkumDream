@@ -18,12 +18,27 @@ export type AuthSession = {
   user: AuthUser;
 };
 
+export type AppleCredential = {
+  identityToken: string;
+  authorizationCode: string | null;
+  nonce: string;
+  fullName: string | null;
+};
+
 export function loginWithGoogleIdToken(idToken: string) {
+  return postLogin('/auth/google', { idToken });
+}
+
+export function loginWithAppleCredential(credential: AppleCredential) {
+  return postLogin('/auth/apple', credential);
+}
+
+function postLogin(path: string, payload: object) {
   return retryTransient(
     () =>
-      requestJson<AuthSession>('/auth/google', {
+      requestJson<AuthSession>(path, {
         method: 'POST',
-        body: JSON.stringify({ idToken }),
+        body: JSON.stringify(payload),
       }),
     LOGIN_RETRY_DELAYS_MS,
   );

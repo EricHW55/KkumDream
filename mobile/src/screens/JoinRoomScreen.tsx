@@ -6,6 +6,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Loader2 } from 'lucide-react-native';
 
 import { useSocialLogin } from '../auth/useSocialLogin';
+import { AppleLoginButton } from '../components/AppleLoginButton';
+import { LoginAgreement } from '../components/LegalLinks';
 import { MoonAvatar } from '../components/MoonAvatar';
 import { PaperTextureOverlay } from '../components/PaperTextureOverlay';
 import { joinGroupRoom } from '../data/dreamRepository';
@@ -27,7 +29,12 @@ export function JoinRoomScreen({ navigation, route }: Props) {
     [route.params?.inviteCode],
   );
   const [statusText, setStatusText] = useState('꿈방을 확인하는 중이에요.');
-  const { login, error: loginError, isSubmitting: isLoggingIn } = useSocialLogin();
+  const {
+    loginWithApple,
+    loginWithGoogle,
+    error: loginError,
+    isSubmitting: isLoggingIn,
+  } = useSocialLogin();
   const [actionError, setErrorText] = useState<string | null>(null);
   const errorText = loginError ?? actionError;
   const [isJoining, setIsJoining] = useState(false);
@@ -131,20 +138,28 @@ export function JoinRoomScreen({ navigation, route }: Props) {
         {errorText ? <Text style={styles.errorText}>{errorText}</Text> : null}
 
         {!token && inviteCode ? (
-          <Pressable
-            accessibilityRole="button"
-            disabled={isLoggingIn}
-            onPress={login}
-            style={({ pressed }) => [
-              styles.primaryButton,
-              isLoggingIn && styles.disabledButton,
-              pressed && !isLoggingIn && interactionStyles.pressed,
-            ]}
-          >
-            <Text style={styles.primaryButtonText}>
-              {isLoggingIn ? '로그인 중...' : 'Google로 로그인하고 참가'}
-            </Text>
-          </Pressable>
+          <>
+            <AppleLoginButton
+              disabled={isLoggingIn}
+              height={56}
+              onPress={loginWithApple}
+            />
+            <Pressable
+              accessibilityRole="button"
+              disabled={isLoggingIn}
+              onPress={loginWithGoogle}
+              style={({ pressed }) => [
+                styles.primaryButton,
+                isLoggingIn && styles.disabledButton,
+                pressed && !isLoggingIn && interactionStyles.pressed,
+              ]}
+            >
+              <Text style={styles.primaryButtonText}>
+                {isLoggingIn ? '로그인 중...' : 'Google로 로그인하고 참가'}
+              </Text>
+            </Pressable>
+            <LoginAgreement />
+          </>
         ) : null}
         {token && inviteCode && errorText ? (
           <Pressable

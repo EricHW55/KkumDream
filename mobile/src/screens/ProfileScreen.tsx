@@ -367,7 +367,7 @@ export function ProfileScreen() {
     const ok = await confirm({
       title: '계정을 삭제할까요?',
       message:
-        '계정 정보와 로그인 정보는 삭제 또는 익명화되고, 이미 전달된 꿈카드의 FROM/TO 표시명은 카드 기록의 일부로 남을 수 있어요.',
+        '계정 정보와 로그인 정보는 삭제 또는 익명화되고, 이미 전달된 꿈카드의 FROM/TO 표시명은 카드 기록의 일부로 남을 수 있어요. 구독 중이라면 스토어의 구독 관리에서 따로 해지해야 요금이 더 청구되지 않아요.',
       confirmText: '삭제',
       tone: 'danger',
     });
@@ -494,7 +494,7 @@ export function ProfileScreen() {
                 {entitlement?.active ? <PassBadge compact /> : null}
               </View>
               <Text style={styles.meta}>
-                {user?.email ?? '구글 계정 이메일 없음'}
+                {user?.email ?? '이메일 없음'}
               </Text>
             </View>
             <Pressable

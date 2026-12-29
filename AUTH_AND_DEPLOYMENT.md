@@ -149,7 +149,7 @@ IOS_APP_ID=<APPLE_TEAM_ID>.<BUNDLE_ID>
 
 Android App Links require `/.well-known/assetlinks.json` to be served from the same domain as `SHARE_BASE_URL`. The backend now serves that file from the configured package and SHA-256 certificate fingerprints.
 
-iOS Universal Links additionally require the Associated Domains capability in Xcode with `applinks:kkumdream.app`. The backend serves `/.well-known/apple-app-site-association`, but the final Apple Team ID and App Store URL must be set after the Apple developer account and app record exist.
+iOS Universal Links additionally require the Associated Domains capability in Xcode with `applinks:kkumdream-backend.fly.dev`. The backend serves `/.well-known/apple-app-site-association`, but the final Apple Team ID and App Store URL must be set after the Apple developer account and app record exist.
 
 ## Production Hosting Recommendation
 
