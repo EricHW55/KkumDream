@@ -10,6 +10,7 @@ from sqlalchemy import delete, select
 
 from app.core.database import AsyncSessionLocal, engine
 from app.models import AiGenerationJob, AiGenerationLog, Dream, User
+from app.services.image_generation_service import ImageServiceUnavailable
 from app.workers import image_worker
 from tests.test_social import pytestmark  # noqa: F401
 
@@ -187,3 +188,31 @@ async def test_web_finishes_a_job_whose_worker_died_midway(queue):
     did = await add("running", 1, timedelta(minutes=20))
     await image_worker.run_backup_once()
     assert (await state(did))[0] == "pending"
+
+
+async def test_a_card_waits_for_credit_and_is_drawn_after_a_top_up(queue):
+    add, state = queue
+    image_worker.generate_image_url.side_effect = ImageServiceUnavailable("no credit")
+    did = await add(attempts=1)
+    for _ in range(3):
+        with pytest.raises(ImageServiceUnavailable):
+            await image_worker.run_once()
+    # Nothing was made, so nothing is logged and the last attempt is still there.
+    assert await state(did) == ("pending", 1, "queued", [])
+
+    image_worker.generate_image_url.side_effect = None
+    assert await image_worker.run_once()
+    assert (await state(did))[:3] == ("succeeded", 2, "ready")
+
+
+@pytest.mark.parametrize("loop", ["main", "run_image_backup_loop"])
+async def test_loops_pause_while_the_image_service_refuses_work(monkeypatch, loop):
+    monkeypatch.setattr(image_worker, "recover_stale_jobs", AsyncMock())
+    monkeypatch.setattr(
+        image_worker, "run_once", AsyncMock(side_effect=ImageServiceUnavailable("no credit"))
+    )
+    sleep = AsyncMock(side_effect=asyncio.CancelledError)
+    monkeypatch.setattr(image_worker.asyncio, "sleep", sleep)
+    with pytest.raises(asyncio.CancelledError):
+        await getattr(image_worker, loop)()
+    sleep.assert_awaited_once_with(image_worker.SERVICE_RETRY_SECONDS)

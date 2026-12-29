@@ -47,6 +47,10 @@ IMAGE_TEXTURE_GUIDES = {
 }
 
 
+class ImageServiceUnavailable(RuntimeError):
+    """Replicate turned the request away before making, or billing for, an image."""
+
+
 async def generate_image_url(image_prompt: str, image_texture: str | None = None) -> str:
     if settings.ai_mock_mode or not settings.replicate_api_token:
         return "mock://dream-image"
@@ -90,8 +94,11 @@ async def _create_prediction(model_input: dict) -> Prediction:
                 settings.replicate_image_model, input=model_input
             )
         except ReplicateError as exc:
-            if exc.status != 429 or not tries_left:
+            if exc.status in (400, 422):
                 raise
+            # Out of credit, a bad token or an outage: the same card works once that is fixed.
+            if exc.status != 429 or not tries_left:
+                raise ImageServiceUnavailable(str(exc)) from exc
             await asyncio.sleep(RATE_LIMIT_WAIT_SECONDS)
 
 

@@ -10,6 +10,7 @@ from app.core.database import AsyncSessionLocal
 from app.models.ai_generation import AiGenerationJob, AiGenerationLog
 from app.models.dream import Dream
 from app.services.image_generation_service import (
+    ImageServiceUnavailable,
     estimate_image_generation_cost,
     generate_image_url,
 )
@@ -24,6 +25,8 @@ STALE_JOB_CHECK_SECONDS = 60
 # A running worker takes a new job within seconds; one left this long needs the web process.
 BACKUP_JOB_WAIT = timedelta(minutes=1)
 BACKUP_CHECK_SECONDS = 30
+# Every card would be refused alike, for example until someone tops up the credit.
+SERVICE_RETRY_SECONDS = 300
 
 
 async def recover_stale_jobs() -> None:
@@ -106,15 +109,19 @@ async def run_once(min_wait: timedelta = timedelta()) -> bool:
             )
         except (Exception, asyncio.CancelledError) as exc:
             # Fly stops a machine with SIGINT, which asyncio.run turns into a cancellation.
-            # That is not the job's fault, so hand it back without using up an attempt.
-            interrupted = isinstance(exc, asyncio.CancelledError)
-            if interrupted:
+            # Neither that nor a refusing image service is the job's fault, so hand it back
+            # without using up an attempt.
+            stopped = isinstance(exc, asyncio.CancelledError)
+            unavailable = isinstance(exc, ImageServiceUnavailable)
+            if stopped or unavailable:
                 job.attempt_count -= 1
-            error_message = "Worker shut down before finishing" if interrupted else str(exc)
+            error_message = "Worker shut down before finishing" if stopped else str(exc)
             can_retry = job.attempt_count < job.max_attempts
             dream.image_status = "queued" if can_retry else "failed"
             job.status = "pending" if can_retry else "failed"
             job.error_message = error_message
+            if unavailable:
+                raise
             session.add(
                 AiGenerationLog(
                     user_id=job.user_id,
@@ -127,7 +134,7 @@ async def run_once(min_wait: timedelta = timedelta()) -> bool:
                     error_message=error_message,
                 )
             )
-            if interrupted:
+            if stopped:
                 raise
         finally:
             job.updated_at = datetime.now(UTC)
@@ -140,6 +147,11 @@ async def run_once(min_wait: timedelta = timedelta()) -> bool:
                 # The image is already committed; a missed push must not look like a failed run.
                 logger.exception("Failed to send dream_ready push")
         return True
+
+
+async def _pause_for_image_service(exc: ImageServiceUnavailable) -> None:
+    logger.error("Replicate refused an image; check its credit and API token: %s", exc)
+    await asyncio.sleep(SERVICE_RETRY_SECONDS)
 
 
 async def run_backup_once() -> bool:
@@ -156,6 +168,9 @@ async def run_image_backup_loop() -> None:
     while True:
         try:
             processed = await run_backup_once()
+        except ImageServiceUnavailable as exc:
+            await _pause_for_image_service(exc)
+            continue
         except Exception:  # noqa: BLE001
             logger.exception("Image backup check failed; retrying")
             processed = False
@@ -171,6 +186,9 @@ async def main() -> None:
                 next_stale_check = monotonic() + STALE_JOB_CHECK_SECONDS
                 await recover_stale_jobs()
             processed = await run_once()
+        except ImageServiceUnavailable as exc:
+            await _pause_for_image_service(exc)
+            continue
         except Exception:  # noqa: BLE001
             # A database blip must not stop the worker for good.
             logger.exception("Image worker iteration failed; retrying")
