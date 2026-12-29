@@ -20,6 +20,7 @@ import { fontFamily, handwritingFont } from '../theme/typography';
 import type { Dream } from '../types/dream';
 import { DreamCard } from './DreamCard';
 import { DREAM_CARD_ASPECT_RATIO } from './DreamCardFrame';
+import { LoadingDreamCard } from './LoadingDreamCard';
 
 const CARD_GAP = 14;
 /** How far the first card in the pile peeks out. Each deeper one adds less. */
@@ -31,36 +32,48 @@ type Size = { width: number; height: number };
 
 /**
  * Where a card sits, `depth` cards behind the front one. Negative depths are
- * newer cards already pulled off to the right, one `step` of finger travel each.
+ * newer cards already pulled off to the left, one `step` of finger travel each.
  */
 export function deckPose(depth: number, cardWidth: number, step: number) {
   'worklet';
   if (depth <= 0) {
-    return { x: depth === 0 ? 0 : -depth * step, scale: 1, opacity: 1 };
+    return { x: depth * step, scale: 1, opacity: 1 };
   }
   const scale = Math.max(0.7, 1 - 0.05 * depth);
   const peek = (PEEK * (1 - Math.pow(0.7, depth))) / 0.3;
   return {
     // The card shrinks around its centre, so make up for the lost half-width.
-    x: -peek - (cardWidth * (1 - scale)) / 2,
+    x: peek + (cardWidth * (1 - scale)) / 2,
     scale,
     opacity: Math.min(1, Math.max(0, PILE_DEPTH - depth)),
   };
 }
 
+const fitCardWidth = (size: Size) =>
+  Math.floor(
+    Math.min(
+      size.width * 0.72,
+      340,
+      (size.height - 130) * DREAM_CARD_ASPECT_RATIO,
+    ),
+  );
+
 export function CardDeck({
   dreams,
+  loading = false,
   names,
   onOpen,
 }: {
   /** Oldest first. The deck opens on the last one. */
   dreams: Dream[];
+  /** Shows one blank card where the front card will be. */
+  loading?: boolean;
   /** Current nicknames by user id, as the room shows them. */
   names?: Names;
   onOpen: (dream: Dream) => void;
 }) {
   const [size, setSize] = useState<Size>();
-  if (!dreams.length) {
+  if (!dreams.length && !loading) {
     return (
       <View style={styles.empty}>
         <Text style={styles.emptyTitle}>오늘은 아직 꿈카드가 없어요</Text>
@@ -77,7 +90,11 @@ export function CardDeck({
         setSize({ width: layout.width, height: layout.height })
       }
     >
-      {size ? (
+      {!size ? null : loading ? (
+        <View style={styles.stage}>
+          <LoadingDreamCard width={fitCardWidth(size)} />
+        </View>
+      ) : (
         <Deck
           key={size.width + 'x' + size.height}
           dreams={dreams}
@@ -85,7 +102,7 @@ export function CardDeck({
           onOpen={onOpen}
           size={size}
         />
-      ) : null}
+      )}
     </View>
   );
 }
@@ -106,13 +123,7 @@ function Deck({
   onOpen: (dream: Dream) => void;
   size: Size;
 }) {
-  const cardWidth = Math.floor(
-    Math.min(
-      size.width * 0.72,
-      340,
-      (size.height - 130) * DREAM_CARD_ASPECT_RATIO,
-    ),
-  );
+  const cardWidth = fitCardWidth(size);
   const cardHeight = Math.round(cardWidth / DREAM_CARD_ASPECT_RATIO);
   const step = cardWidth + CARD_GAP;
   const last = dreams.length - 1;
@@ -173,7 +184,7 @@ function Deck({
           <Pressable
             key={dream.id}
             accessibilityLabel={`${dream.title} 꿈카드, ${dreams.length}장 중 ${
-              i + 1
+              last - i + 1
             }번째`}
             accessibilityRole="button"
             onPress={() =>
@@ -190,7 +201,7 @@ function Deck({
           pointerEvents="none"
           style={[styles.count, { top: (size.height + cardHeight) / 2 + 20 }]}
         >
-          {`${front + 1} / ${dreams.length}`}
+          {`${last - front + 1} / ${dreams.length}`}
         </Text>
       ) : null}
     </>
@@ -249,7 +260,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   card: { position: 'absolute' },
-  scroller: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
+  scroller: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    // Mirrored: pulling left goes back to the earlier cards.
+    transform: [{ scaleX: -1 }],
+  },
   count: {
     position: 'absolute',
     left: 0,

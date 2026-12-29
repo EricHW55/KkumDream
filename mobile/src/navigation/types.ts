@@ -4,7 +4,6 @@ export type RootStackParamList = {
   Login: undefined;
   MainTabs: undefined;
   GroupRoom: { groupId: string; groupName?: string; description?: string };
-  TodayCards: { groupId: string };
   Compose: undefined;
   DreamDetail: { dream: Dream };
   ClaimDream: { dreamId?: string; claim?: string; token?: string } | undefined;

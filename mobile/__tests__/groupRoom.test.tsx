@@ -1,12 +1,16 @@
 import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { NavigationContainer } from '@react-navigation/native';
+import {
+  createNavigationContainerRef,
+  NavigationContainer,
+} from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { FlatList, Text, TextInput } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { dreamFixture } from '../__fixtures__/dream';
+import { CardDeck } from '../src/components/CardDeck';
 import { RoomProfile } from '../src/components/RoomProfile';
 import * as chatData from '../src/data/chat';
 import type { TimelineRow } from '../src/data/timeline';
@@ -30,27 +34,31 @@ const message = (seq: number, minute: number, senderId = 'friend') => ({
 });
 
 const Stack = createNativeStackNavigator();
-const Cards = () => <Text>cards screen</Text>;
+const Detail = () => <Text>detail screen</Text>;
+const navigation = createNavigationContainerRef<{ DreamDetail: undefined }>();
 
 let tree: ReactTestRenderer;
 let client: QueryClient;
 let posts: { clientId: string; content: string }[];
 let messages: ReturnType<typeof message>[];
 let chatStatus: number;
+let reads: number;
+let announce: Parameters<typeof chatData.watchChat>[2];
+let cardTime: string;
 
 async function openRoom(id: string) {
   await act(async () => {
     tree = create(
       <QueryClientProvider client={client}>
         <SafeAreaProvider initialMetrics={metrics}>
-          <NavigationContainer>
+          <NavigationContainer ref={navigation}>
             <Stack.Navigator screenOptions={{ headerShown: false }}>
               <Stack.Screen
                 name="GroupRoom"
                 component={GroupRoomScreen as never}
                 initialParams={{ groupId: id, groupName: '새벽방' }}
               />
-              <Stack.Screen name="TodayCards" component={Cards} />
+              <Stack.Screen name="DreamDetail" component={Detail} />
             </Stack.Navigator>
           </NavigationContainer>
         </SafeAreaProvider>
@@ -80,6 +88,8 @@ const press = (label: string) =>
 beforeEach(() => {
   posts = [];
   chatStatus = 200;
+  reads = 0;
+  cardTime = at(20);
   messages = [message(2, 30), message(1, 10)];
   client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: Infinity } },
@@ -88,13 +98,17 @@ beforeEach(() => {
   jest
     .spyOn(chatData, 'watchChat')
     .mockImplementation((_room, _token, update, status) => {
+      announce = update;
       status('live');
       update('reset');
       return () => {};
     });
   jest.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = String(input);
-    if (url.includes('/chat/read/')) return new Response(null, { status: 204 });
+    if (url.includes('/chat/read/')) {
+      reads += 1;
+      return new Response(null, { status: 204 });
+    }
     if (url.includes('/chat')) {
       if (init?.method !== 'POST') {
         return new Response(JSON.stringify(messages), { status: chatStatus });
@@ -109,7 +123,7 @@ beforeEach(() => {
       const dream = { ...dreamFixture, id: 'card', giverId: 'friend' };
       return new Response(
         JSON.stringify({
-          dreams: [{ ...dream, givenAt: at(20), createdAt: at(0) }],
+          dreams: [{ ...dream, givenAt: cardTime, createdAt: at(0) }],
           nextCursor: null,
         }),
       );
@@ -148,19 +162,58 @@ test('a message typed under the timeline is sent once and stays newest', async (
   expect(tree.root.findByType(TextInput).props.value).toBe('');
 });
 
-test('the former chat button opens the cards of today', async () => {
+test('the cards of today take the place of the chat and back', async () => {
+  cardTime = new Date().toISOString();
   await openRoom('g:cards');
+  await act(async () => {
+    tree.root.findByType(TextInput).props.onChangeText('쓰던 말');
+  });
   await press('오늘의 꿈카드 보기');
-  expect(
-    tree.root.findAll(node => node.props.children === 'cards screen').length,
-  ).toBeGreaterThan(0);
+  // A blank card answers the tap; the real ones are drawn after the fade.
+  expect(tree.root.findByType(CardDeck).props.loading).toBe(true);
+  await act(async () => {
+    await new Promise<void>(resolve => setTimeout(resolve, 250));
+  });
+  expect(tree.root.findByType(CardDeck).props.loading).toBe(false);
+  expect(tree.root.findByType(CardDeck).props.dreams).toEqual([
+    expect.objectContaining({ id: 'card' }),
+  ]);
+  // Still the same room, not a screen on top of it.
+  expect(navigation.getRootState().routes).toHaveLength(1);
+
+  await press('채팅 보기');
+  expect(tree.root.findAllByType(CardDeck)).toHaveLength(0);
+  expect(tree.root.findByType(TextInput).props.value).toBe('쓰던 말');
+});
+
+test('messages behind the cards stay unread until the chat is back', async () => {
+  await openRoom('g:unread');
+  await act(async () => {
+    await new Promise<void>(resolve => setTimeout(resolve, 450));
+  });
+  const before = reads;
+  expect(before).toBeGreaterThan(0);
+  await press('오늘의 꿈카드 보기');
+  messages = [message(3, 40), ...messages];
+  await act(async () => {
+    announce('new');
+    await new Promise<void>(resolve => setTimeout(resolve, 450));
+  });
+  expect(rows()[0]).toBe('m3');
+  expect(reads).toBe(before);
+
+  await press('채팅 보기');
+  await act(async () => {
+    await new Promise<void>(resolve => setTimeout(resolve, 450));
+  });
+  expect(reads).toBeGreaterThan(before);
 });
 
 test('a profile left open does not cover the screen opened next', async () => {
   await openRoom('g:profile');
   await press('지우 프로필');
   expect(tree.root.findAllByType(RoomProfile)).toHaveLength(1);
-  await press('오늘의 꿈카드 보기');
+  await act(async () => navigation.navigate('DreamDetail'));
   expect(tree.root.findAllByType(RoomProfile)).toHaveLength(0);
 });
 

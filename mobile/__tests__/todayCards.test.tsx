@@ -4,6 +4,8 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { dreamFixture } from '../__fixtures__/dream';
 import { CardDeck, deckPose } from '../src/components/CardDeck';
+import { DreamCard } from '../src/components/DreamCard';
+import { LoadingDreamCard } from '../src/components/LoadingDreamCard';
 import type { Dream } from '../src/types/dream';
 
 const cards = (count: number): Dream[] =>
@@ -14,9 +16,11 @@ const cards = (count: number): Dream[] =>
   }));
 
 let tree: ReactTestRenderer;
-async function open(count: number, onOpen = jest.fn()) {
+async function open(count: number, onOpen = jest.fn(), loading = false) {
   await act(async () => {
-    tree = create(<CardDeck dreams={cards(count)} onOpen={onOpen} />);
+    tree = create(
+      <CardDeck dreams={cards(count)} loading={loading} onOpen={onOpen} />,
+    );
   });
   const area = tree.root.findAll(node => node.props.onLayout)[0];
   await act(async () => {
@@ -38,22 +42,22 @@ const label = (text: string) =>
       String(node.props.accessibilityLabel).startsWith(text),
   )[0];
 
-test('older cards pile up to the left, newer ones slide off to the right', () => {
+test('older cards pile up to the right, newer ones slide off to the left', () => {
   const width = 280;
   const step = 300;
   const front = deckPose(0, width, step);
   expect(front).toEqual({ x: 0, scale: 1, opacity: 1 });
 
-  // The left edge of each deeper card peeks out a little further.
-  const leftEdge = (depth: number) => {
+  // The right edge of each deeper card peeks out a little further.
+  const rightEdge = (depth: number) => {
     const { x, scale } = deckPose(depth, width, step);
-    return x - (width * scale) / 2;
+    return x + (width * scale) / 2;
   };
-  expect(leftEdge(1)).toBeLessThan(leftEdge(0));
-  expect(leftEdge(2)).toBeLessThan(leftEdge(1));
-  expect(leftEdge(1) - leftEdge(2)).toBeLessThan(leftEdge(0) - leftEdge(1));
+  expect(rightEdge(1)).toBeGreaterThan(rightEdge(0));
+  expect(rightEdge(2)).toBeGreaterThan(rightEdge(1));
+  expect(rightEdge(2) - rightEdge(1)).toBeLessThan(rightEdge(1) - rightEdge(0));
   // A card in front follows the finger exactly.
-  expect(deckPose(-0.5, width, step).x).toBe(step / 2);
+  expect(deckPose(-0.5, width, step).x).toBe(-step / 2);
 });
 
 test('cards move with no jump anywhere along the drag', () => {
@@ -78,11 +82,27 @@ test('dragging glides freely and settles on the nearest card', async () => {
   expect(scroller().props.decelerationRate).not.toBe('fast');
   // It opens on the newest card, with the earlier ones piled behind it.
   expect(contentOffset.x).toBe(snapToInterval * 4);
+  // Mirrored, so pulling left goes back to the earlier cards.
+  expect(StyleSheet.flatten(scroller().props.style).transform).toEqual([
+    { scaleX: -1 },
+  ]);
   // Every card can reach the centre.
   const { paddingHorizontal } = StyleSheet.flatten(
     scroller().props.contentContainerStyle,
   );
   expect(paddingHorizontal * 2 + snapToInterval).toBeCloseTo(400);
+});
+
+test('counting starts at the newest card, which lies on top', async () => {
+  await open(4);
+  const drawn = tree.root.findAllByType(DreamCard);
+  // Later ones are drawn over earlier ones.
+  expect(drawn.map(card => card.props.dream.id)).toEqual(['d0', 'd1', 'd2', 'd3']);
+  expect(
+    tree.root.findAllByType(Text).some(node => node.props.children === '1 / 4'),
+  ).toBe(true);
+  expect(label('꿈 3').props.accessibilityLabel).toContain('4장 중 1번째');
+  expect(label('꿈 0').props.accessibilityLabel).toContain('4장 중 4번째');
 });
 
 test('tapping the front card opens it', async () => {
@@ -99,6 +119,19 @@ test('a single card stands alone and stays put', async () => {
   ).toBe(false);
   await act(async () => label('꿈 0').props.onPress());
   expect(onOpen).toHaveBeenCalled();
+});
+
+test('a blank card of the same size holds the place of the front card', async () => {
+  await open(3, jest.fn(), true);
+  const { width } = tree.root.findByType(LoadingDreamCard).props;
+  expect(tree.root.findAllByType(DreamCard)).toHaveLength(0);
+  expect(tree.root.findAllByType(ScrollView)).toHaveLength(0);
+
+  await act(async () => {
+    tree.update(<CardDeck dreams={cards(3)} onOpen={jest.fn()} />);
+  });
+  expect(tree.root.findAllByType(LoadingDreamCard)).toHaveLength(0);
+  expect(tree.root.findAllByType(DreamCard)[0].props.width).toBe(width);
 });
 
 test('no cards yet is explained', async () => {

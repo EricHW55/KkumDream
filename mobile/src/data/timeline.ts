@@ -72,8 +72,10 @@ export function layoutTimeline(items: TimelineItem[]) {
 
 export type TimelineRow = ReturnType<typeof layoutTimeline>[number];
 
-/** `dreams` and the result are oldest first. */
+/** Cards given today, oldest first. */
 export function todayDreams(dreams: Dream[], now = new Date()) {
   const today = toDateKey(now.toISOString());
-  return dreams.filter(dream => toDateKey(dreamAt(dream)) === today);
+  return dreams
+    .filter(dream => toDateKey(dreamAt(dream)) === today)
+    .sort((a, b) => Date.parse(dreamAt(a)) - Date.parse(dreamAt(b)));
 }
