@@ -139,10 +139,14 @@ type ArchivePreviewProps = {
   onPress: (dream: Dream) => void;
 };
 
-// Lightweight archive/list item. When the flattened preview exists it renders a
-// single image (image feed). Until then it falls back to a lite DreamCard — a
-// simple frame + thumbnail, no shadow/flip — so the cell still reads as a card
-// while its preview is being baked in the background.
+// Previews already on the device draw well within this, so scrolling past them
+// never pays for a lite card.
+const LITE_CARD_DELAY_MS = 200;
+
+// Lightweight archive/list item. Once the flattened preview has downloaded it
+// renders a single image (image feed). Until then — while it is being baked, or
+// on a slow or broken connection — a lite DreamCard (simple frame + thumbnail,
+// no shadow/flip) stays underneath, so the cell always reads as a card.
 export const DreamArchivePreview = memo(function DreamArchivePreview({
   dream,
   width,
@@ -156,11 +160,40 @@ export const DreamArchivePreview = memo(function DreamArchivePreview({
   const previewWidth = Math.round(width / CARD_WIDTH_FRACTION);
   const previewHeight = Math.round(previewWidth / PREVIEW_ASPECT_RATIO);
   const handlePress = useCallback(() => onPress(dream), [onPress, dream]);
-  const hasPreview = hasValidFrontPreview(dream);
+  const previewUrl = hasValidFrontPreview(dream) ? dream.frontPreviewUrl : null;
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
+  const isWaiting = !previewUrl || loadedUrl !== previewUrl;
+  const [showsLite, setShowsLite] = useState(!previewUrl);
+
+  useEffect(() => {
+    if (!isWaiting || showsLite) {
+      return undefined;
+    }
+    const timer = setTimeout(() => setShowsLite(true), LITE_CARD_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [isWaiting, showsLite]);
 
   return (
     <View style={[styles.cell, { width, height: cellHeight }]}>
-      {hasPreview ? (
+      {isWaiting && showsLite ? (
+        // Same wrapper with and without a preview, or the card would remount.
+        <View
+          accessibilityElementsHidden={Boolean(previewUrl)}
+          importantForAccessibility={previewUrl ? 'no-hide-descendants' : 'auto'}
+          style={styles.liteCard}
+        >
+          <DreamCard
+            disableFlip
+            dream={dream}
+            onPress={handlePress}
+            preferThumbnail
+            showImageActions={false}
+            variant="lite"
+            width={width}
+          />
+        </View>
+      ) : null}
+      {previewUrl ? (
         <Pressable
           accessibilityRole="button"
           onPress={handlePress}
@@ -170,8 +203,11 @@ export const DreamArchivePreview = memo(function DreamArchivePreview({
           ]}
         >
           <Image
+            // A fade would show the empty cell between the two cards.
+            fadeDuration={0}
+            onLoad={() => setLoadedUrl(previewUrl)}
             resizeMode="stretch"
-            source={{ uri: dream.frontPreviewUrl ?? undefined }}
+            source={{ uri: previewUrl }}
             style={{
               position: 'absolute',
               width: previewWidth,
@@ -181,17 +217,7 @@ export const DreamArchivePreview = memo(function DreamArchivePreview({
             }}
           />
         </Pressable>
-      ) : (
-        <DreamCard
-          disableFlip
-          dream={dream}
-          onPress={handlePress}
-          preferThumbnail
-          showImageActions={false}
-          variant="lite"
-          width={width}
-        />
-      )}
+      ) : null}
     </View>
   );
 });
@@ -336,6 +362,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'visible',
+  },
+  liteCard: {
+    ...StyleSheet.absoluteFill,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   previewFill: {
     width: '100%',

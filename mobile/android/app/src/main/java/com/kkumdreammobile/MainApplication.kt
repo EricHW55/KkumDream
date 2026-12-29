@@ -12,6 +12,10 @@ import com.facebook.react.ReactHost
 import com.facebook.react.common.assets.ReactFontManager
 import com.facebook.react.ReactNativeApplicationEntryPoint.loadReactNative
 import com.facebook.react.defaults.DefaultReactHost.getDefaultReactHost
+import com.facebook.react.modules.network.OkHttpClientProvider
+import java.net.Inet6Address
+import java.util.concurrent.TimeUnit
+import okhttp3.Dns
 
 private const val DREAM_IMPORTANT_CHANNEL_ID = "dream_important"
 private const val DREAM_ACTIVITY_CHANNEL_ID = "dream_activity"
@@ -24,6 +28,11 @@ private val DREAM_FONT_ASSETS =
         "NanumAGiSaRangCe" to "fonts/NanumAGiSaRangCe.ttf",
         "NanumYeDangCe" to "fonts/NanumYeDangCe.ttf",
     )
+
+private object Ipv4First : Dns {
+  override fun lookup(hostname: String) =
+      Dns.SYSTEM.lookup(hostname).sortedBy { it is Inet6Address }
+}
 
 class MainApplication : Application(), ReactApplication {
 
@@ -43,7 +52,21 @@ class MainApplication : Application(), ReactApplication {
     super.onCreate()
     registerCustomFonts()
     createNotificationChannels()
+    avoidStalledConnections()
     loadReactNative(this)
+  }
+
+  /**
+   * React Native connects with no time limit and tries IPv6 first, so on a network whose IPv6
+   * leads nowhere every picture stays blank for minutes. IPv6 is still used when it is all there is.
+   */
+  private fun avoidStalledConnections() {
+    OkHttpClientProvider.setOkHttpClientFactory {
+      OkHttpClientProvider.createClientBuilder()
+          .connectTimeout(10, TimeUnit.SECONDS)
+          .dns(Ipv4First)
+          .build()
+    }
   }
 
   private fun registerCustomFonts() {
