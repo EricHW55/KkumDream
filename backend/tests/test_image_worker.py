@@ -165,3 +165,25 @@ async def test_only_abandoned_jobs_are_recovered(queue, attempts, age_minutes, e
     await image_worker.recover_stale_jobs()
     assert await state(did) == expected
 
+
+
+@pytest.mark.parametrize(
+    ("waited_minutes", "expected"),
+    [
+        # A running worker takes a new job within seconds, so leave it alone.
+        (0, ("pending", 0, "queued", [])),
+        (2, ("succeeded", 1, "ready", [0.003])),
+    ],
+)
+async def test_web_draws_only_what_the_worker_left_waiting(queue, waited_minutes, expected):
+    add, state = queue
+    did = await add(age=timedelta(minutes=waited_minutes))
+    assert await image_worker.run_backup_once() is (expected[0] == "succeeded")
+    assert await state(did) == expected
+
+
+async def test_web_finishes_a_job_whose_worker_died_midway(queue):
+    add, state = queue
+    did = await add("running", 1, timedelta(minutes=20))
+    await image_worker.run_backup_once()
+    assert (await state(did))[0] == "pending"

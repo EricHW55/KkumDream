@@ -21,6 +21,7 @@ from app.web_pages import (
     build_support_html,
     build_terms_html,
 )
+from app.workers.image_worker import run_image_backup_loop
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
@@ -29,6 +30,7 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 async def _lifespan(app: FastAPI):
     settings.validate_production_settings()
     cleanup_task = asyncio.create_task(run_midnight_cleanup_loop())
+    image_backup_task = asyncio.create_task(run_image_backup_loop())
     billing_configured = (
         settings.google_play_service_account_json or settings.google_play_service_account_file
     )
@@ -40,7 +42,9 @@ async def _lifespan(app: FastAPI):
     try:
         yield
     finally:
-        tasks = [task for task in (cleanup_task, billing_task) if task is not None]
+        tasks = [
+            task for task in (cleanup_task, image_backup_task, billing_task) if task is not None
+        ]
         for task in tasks:
             task.cancel()
         for task in tasks:

@@ -1,5 +1,6 @@
 from fastapi.testclient import TestClient
 
+from app import main
 from app.main import create_app
 
 
@@ -8,6 +9,18 @@ def test_health_check() -> None:
     response = client.get("/api/v1/health")
     assert response.status_code == 200
     assert response.json()["status"] == "ok"
+
+
+def test_web_starts_the_image_backup(monkeypatch) -> None:
+    started = []
+
+    async def record_start() -> None:
+        started.append(True)
+
+    monkeypatch.setattr(main, "run_image_backup_loop", record_start)
+    with TestClient(create_app()):
+        pass
+    assert started
 
 
 def test_app_config() -> None:
