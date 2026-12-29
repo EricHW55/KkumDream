@@ -3,7 +3,7 @@ import logging
 from datetime import UTC, datetime, timedelta
 from time import monotonic
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal
@@ -21,6 +21,9 @@ logger = logging.getLogger(__name__)
 # Longer than any real generation, so a job that is still in progress is never requeued.
 STALE_JOB_AGE = timedelta(minutes=15)
 STALE_JOB_CHECK_SECONDS = 60
+# A running worker takes a new job within seconds; one left this long needs the web process.
+BACKUP_JOB_WAIT = timedelta(minutes=1)
+BACKUP_CHECK_SECONDS = 30
 
 
 async def recover_stale_jobs() -> None:
@@ -47,7 +50,7 @@ async def recover_stale_jobs() -> None:
         await session.commit()
 
 
-async def run_once() -> bool:
+async def run_once(min_wait: timedelta = timedelta()) -> bool:
     async with AsyncSessionLocal() as session:
         job = await session.scalar(
             select(AiGenerationJob)
@@ -55,6 +58,7 @@ async def run_once() -> bool:
                 AiGenerationJob.generation_type == "image",
                 AiGenerationJob.status == "pending",
                 AiGenerationJob.attempt_count < AiGenerationJob.max_attempts,
+                AiGenerationJob.updated_at <= func.now() - min_wait,
             )
             .order_by(AiGenerationJob.created_at)
             .limit(1)
@@ -136,6 +140,27 @@ async def run_once() -> bool:
                 # The image is already committed; a missed push must not look like a failed run.
                 logger.exception("Failed to send dream_ready push")
         return True
+
+
+async def run_backup_once() -> bool:
+    """Draw one picture the worker left waiting. Row locks keep the two from sharing a job."""
+    await recover_stale_jobs()
+    processed = await run_once(min_wait=BACKUP_JOB_WAIT)
+    if processed:
+        logger.warning("The web process took an image job; check that the image worker is running")
+    return processed
+
+
+async def run_image_backup_loop() -> None:
+    """Runs in the web process, which Fly wakes on every visit. Nothing wakes the worker."""
+    while True:
+        try:
+            processed = await run_backup_once()
+        except Exception:  # noqa: BLE001
+            logger.exception("Image backup check failed; retrying")
+            processed = False
+        if not processed:
+            await asyncio.sleep(BACKUP_CHECK_SECONDS)
 
 
 async def main() -> None:

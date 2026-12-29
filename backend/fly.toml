@@ -6,11 +6,27 @@ primary_region = "nrt"
   API_V1_PREFIX = "/api/v1"
   AI_MOCK_MODE = "false"
 
+# Once per deploy, before the new version starts, instead of slowing down every wake-up.
+[deploy]
+  release_command = "alembic upgrade head"
+
+# No shell around uvicorn: it would swallow Fly's stop signal and leave jobs half done.
 [processes]
-  web = "sh -c 'alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8080}'"
+  web = "uvicorn app.main:app --host 0.0.0.0 --port 8080"
   worker = "python -m app.workers.image_worker"
 
-# Fly Proxy only wakes web. A worker that stops stays stopped, and jobs wait forever.
+# 256 MB left web about 20 MB free; it resizes uploads and draws when the worker is down.
+[[vm]]
+  processes = ["web"]
+  size = "shared-cpu-1x"
+  memory = "512mb"
+
+[[vm]]
+  processes = ["worker"]
+  size = "shared-cpu-1x"
+  memory = "256mb"
+
+# Fly Proxy only wakes web. If the worker stops, web draws the jobs left waiting.
 [[restart]]
   policy = "always"
   processes = ["worker"]
@@ -21,4 +37,5 @@ primary_region = "nrt"
   force_https = true
   auto_stop_machines = true
   auto_start_machines = true
-  min_machines_running = 0
+  # Subscription checks and the image backup run only while web is up.
+  min_machines_running = 1

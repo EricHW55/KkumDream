@@ -1,0 +1,18 @@
+# Keep local secrets and leftovers out of the server image; production reads Fly secrets.
+.env
+.env.*
+**/*.p8
+**/*.pem
+**/*.key
+**/*service-account*.json
+
+.git
+.venv
+venv
+tests
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.ruff_cache
+pytest-cache-files-*
+**/*.log
