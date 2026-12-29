@@ -34,13 +34,13 @@ import { readCache, writeCache } from '../data/cache';
 import { applyDreamPreviewToCaches } from '../data/dreamRepository';
 import type { RootStackParamList } from '../navigation/types';
 import { useSessionStore } from '../store/sessionStore';
-import { useSettingsStore } from '../store/settingsStore';
 import { colors } from '../theme/colors';
 import { CARD_COLOR_THEMES, normalizeDreamDesign } from '../theme/dreamDesigns';
 import { interactionStyles } from '../theme/interactions';
 import { handwritingFont } from '../theme/typography';
 import type { Dream } from '../types/dream';
 import { isImagePending, toDateKey } from '../utils/dreams';
+import { archiveGridStyles, useArchiveGrid } from './archiveGrid';
 import { DreamCard } from './DreamCard';
 import { DREAM_CARD_ASPECT_RATIO } from './DreamCardFrame';
 import {
@@ -228,15 +228,11 @@ export function DreamLibraryView({
     [visibleCalendarMonthKey],
   );
   const selectedMonthNumber = Number(visibleCalendarMonthKey.slice(5, 7));
-  const archiveColumnGap = 10;
-  const archiveColumns = useSettingsStore(state => state.archiveColumns);
-  const archiveCardWidth = Math.floor(
-    (width - 40 - archiveColumnGap * (archiveColumns - 1)) / archiveColumns,
-  );
-  // Cells are sized to the card footprint (the preview's shadow halo bleeds into
-  // the gaps), matching the previous live-card grid.
-  const archiveCardHeight = Math.round(archiveCardWidth / DREAM_CARD_ASPECT_RATIO);
-  const archiveRowHeight = archiveCardHeight + 12;
+  const {
+    columns: archiveColumns,
+    cardWidth: archiveCardWidth,
+    rowHeight: archiveRowHeight,
+  } = useArchiveGrid();
   const calendarCellSize = Math.max(
     40,
     Math.min(62, Math.floor((width - 72) / 7)),
@@ -565,10 +561,10 @@ export function DreamLibraryView({
           scrollEventThrottle={16}
           updateCellsBatchingPeriod={60}
           windowSize={5}
-          columnWrapperStyle={styles.gridRow}
-          style={styles.archiveList}
+          columnWrapperStyle={archiveGridStyles.row}
+          style={archiveGridStyles.list}
           contentContainerStyle={[
-            styles.archiveGrid,
+            archiveGridStyles.content,
             dreams.length === 0 && styles.emptyArchiveGrid,
           ]}
           ListEmptyComponent={<EmptyDreamState message={emptyMessage} />}
@@ -1108,17 +1104,6 @@ const styles = StyleSheet.create({
   segmentLabelActive: {
     color: colors.textPrimary,
   },
-  // Span the full device width (cancelling the Screen's 20px horizontal
-  // padding) so the scroll container doesn't clip the edge cards' shadow halo;
-  // the content padding below puts the cards back in their original position.
-  archiveList: {
-    marginHorizontal: -20,
-  },
-  archiveGrid: {
-    paddingTop: 14,
-    paddingBottom: 28,
-    paddingHorizontal: 20,
-  },
   emptyArchiveGrid: {
     flexGrow: 1,
     justifyContent: 'center',
@@ -1187,11 +1172,6 @@ const styles = StyleSheet.create({
     height: 6,
     borderRadius: 999,
     backgroundColor: '#F0E7D9',
-  },
-  gridRow: {
-    gap: 10,
-    justifyContent: 'flex-start',
-    marginBottom: 12,
   },
   calendarList: {
     gap: 16,

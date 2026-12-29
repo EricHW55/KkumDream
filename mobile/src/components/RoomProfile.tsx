@@ -19,8 +19,12 @@ import { requestJson } from '../api/httpClient';
 import { useSessionStore } from '../store/sessionStore';
 import { colors } from '../theme/colors';
 import { CARD_COLOR_THEMES } from '../theme/dreamDesigns';
+import { interactionStyles } from '../theme/interactions';
+import { handwritingFont } from '../theme/typography';
 import type { DreamDesign } from '../types/dream';
+import { archiveGridStyles, useArchiveGrid } from './archiveGrid';
 import { DreamCardFrame, DREAM_CARD_ASPECT_RATIO } from './DreamCardFrame';
+import { DreamArchivePreview } from './DreamFrontPreview';
 import { useCollection } from './Favorites';
 import { PassBadge } from './PassBadge';
 import { fitText } from '../utils/fitText';
@@ -93,7 +97,7 @@ export function RoomProfile({ roomId, target, close }: Props) {
       >
         <View style={styles.row}>
           <Text style={styles.heading}>
-            {roomId ? '꿈방 프로필' : '내 꿈방 프로필'}
+            {fitText(roomId ? '꿈방 프로필' : '내 꿈방 프로필')}
           </Text>
           <Pressable
             accessibilityRole="button"
@@ -137,9 +141,11 @@ function PublicProfile({ profile }: { profile: Profile }) {
       {profile.bio ? (
         <Text style={styles.body}>{fitText(profile.bio)}</Text>
       ) : null}
-      <Text style={styles.label}>대표 꿈카드</Text>
+      <Text style={styles.label}>{fitText('대표 꿈카드')}</Text>
       {!profile.cards.length ? (
-        <Text style={styles.body}>아직 전시한 꿈카드가 없어요.</Text>
+        <Text style={styles.body}>
+          {fitText('아직 전시한 꿈카드가 없어요.')}
+        </Text>
       ) : null}
       <View style={styles.row}>
         {profile.cards.map(card => (
@@ -197,12 +203,14 @@ function Front({
           source={{ uri }}
         />
       ) : null}
-      <Text numberOfLines={2} style={{ color: theme.text }}>
+      <Text numberOfLines={2} style={[styles.cardTitle, { color: theme.text }]}>
         {card.title || '꿈카드'}
       </Text>
     </DreamCardFrame>
   );
 }
+
+const ignorePress = () => {};
 
 function Editor({ profile, close }: { profile: Profile; close: () => void }) {
   const token = useSessionStore(s => s.token);
@@ -211,6 +219,11 @@ function Editor({ profile, close }: { profile: Profile; close: () => void }) {
   const [saving, setSaving] = useState(false);
   const choices = useCollection('showcase', true);
   const cards = choices.data?.pages.flat() ?? [];
+  // Older picks have no card to tap until their page loads.
+  const unlisted = choices.data
+    ? ids.filter(id => !cards.some(card => card.id === id))
+    : [];
+  const { columns, cardWidth } = useArchiveGrid();
   function toggle(id: string) {
     if (ids.includes(id)) setIds(ids.filter(x => x !== id));
     else if (ids.length < 3) setIds([...ids, id]);
@@ -242,8 +255,15 @@ function Editor({ profile, close }: { profile: Profile; close: () => void }) {
   return (
     <>
       <FlatList
+        key={columns}
+        numColumns={columns}
+        columnWrapperStyle={archiveGridStyles.row}
+        style={styles.grid}
+        contentContainerStyle={archiveGridStyles.content}
+        showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         data={cards}
+        extraData={ids}
         keyExtractor={item => item.id}
         ListHeaderComponent={
           <View style={styles.form}>
@@ -261,7 +281,7 @@ function Editor({ profile, close }: { profile: Profile; close: () => void }) {
               onChangeText={setBio}
             />
             <Text style={styles.label}>대표 꿈카드 {ids.length} / 3</Text>
-            {ids.map(id => (
+            {unlisted.map(id => (
               <Pressable
                 key={id}
                 accessibilityRole="button"
@@ -269,10 +289,8 @@ function Editor({ profile, close }: { profile: Profile; close: () => void }) {
                 onPress={() => toggle(id)}
               >
                 <Text style={styles.label}>
-                  {cards.find(c => c.id === id)?.title ||
-                    profile.cards.find(c => c.id === id)?.title ||
-                    '꿈카드'}{' '}
-                  · 해제
+                  {(profile.cards.find(c => c.id === id)?.title || '꿈카드') +
+                    ' · 해제'}
                 </Text>
               </Pressable>
             ))}
@@ -289,7 +307,7 @@ function Editor({ profile, close }: { profile: Profile; close: () => void }) {
         ListFooterComponent={
           choices.isError ? (
             <Pressable style={styles.action} onPress={() => choices.refetch()}>
-              <Text>다시 불러오기</Text>
+              <Text style={styles.label}>다시 불러오기</Text>
             </Pressable>
           ) : null
         }
@@ -297,25 +315,35 @@ function Editor({ profile, close }: { profile: Profile; close: () => void }) {
           if (choices.hasNextPage && !choices.isFetching)
             choices.fetchNextPage({ cancelRefetch: false });
         }}
-        renderItem={({ item }) => (
-          <Pressable
-            disabled={saving}
-            style={styles.option}
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked: ids.includes(item.id) }}
-            onPress={() => toggle(item.id)}
-          >
-            {item.thumbnailUrl ? (
-              <Image source={{ uri: item.thumbnailUrl }} style={styles.thumb} />
-            ) : null}
-            <Text style={styles.heading}>
-              {item.titleVisible ? item.title : '제목 비공개'}
-            </Text>
-            <Text style={styles.body}>
-              {ids.includes(item.id) ? '선택됨' : '선택'}
-            </Text>
-          </Pressable>
-        )}
+        renderItem={({ item }) => {
+          const checked = ids.includes(item.id);
+          return (
+            <Pressable
+              disabled={saving}
+              accessibilityRole="checkbox"
+              accessibilityLabel={item.title || '꿈카드'}
+              accessibilityState={{ checked, disabled: saving }}
+              style={({ pressed }) => pressed && interactionStyles.pressedSoft}
+              onPress={() => toggle(item.id)}
+            >
+              {/* The whole cell is the checkbox, so the card takes no touches. */}
+              <View
+                pointerEvents="none"
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
+              >
+                <DreamArchivePreview
+                  dream={item}
+                  width={cardWidth}
+                  onPress={ignorePress}
+                />
+              </View>
+              {checked ? (
+                <View pointerEvents="none" style={styles.picked} />
+              ) : null}
+            </Pressable>
+          );
+        }}
       />
       <Pressable
         disabled={saving}
@@ -357,14 +385,26 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   heading: {
-    fontSize: 19,
-    fontWeight: '700',
+    ...handwritingFont('700'),
+    fontSize: 21,
     color: colors.textPrimary,
     flexShrink: 1,
   },
-  label: { fontSize: 16, color: colors.textPrimary, fontWeight: '600' },
-  body: { fontSize: 15, lineHeight: 23, color: colors.textSecondary },
+  label: {
+    ...handwritingFont('700'),
+    fontSize: 16,
+    color: colors.textPrimary,
+  },
+  body: {
+    ...handwritingFont('600'),
+    fontSize: 15,
+    lineHeight: 23,
+    color: colors.textSecondary,
+  },
+  cardTitle: handwritingFont('700'),
   input: {
+    ...handwritingFont('600'),
+    fontSize: 15,
     borderWidth: 1,
     borderColor: colors.divider,
     borderRadius: 14,
@@ -380,14 +420,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  option: {
-    minHeight: 66,
-    flexDirection: 'row',
-    gap: 12,
-    alignItems: 'center',
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.divider,
+  grid: { ...archiveGridStyles.list, flex: 1 },
+  picked: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    bottom: -4,
+    left: -4,
+    borderWidth: 3,
+    borderColor: colors.primary,
+    borderRadius: 12,
   },
-  thumb: { width: 44, height: 48, borderRadius: 8 },
   image: { flex: 1, width: '100%', borderRadius: 8 },
 });

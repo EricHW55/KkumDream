@@ -793,7 +793,8 @@ export function ProfileScreen() {
             <View style={styles.settingsGroup}>
               <Text style={styles.settingsItemTitle}>카드 크기</Text>
               <Text style={styles.settingsItemDescription}>
-                받은 꿈·보낸 꿈 목록에서 보이는 꿈카드 크기예요.
+                받은 꿈·보낸 꿈 목록과 대표 꿈카드를 고를 때 보이는 꿈카드
+                크기예요.
               </Text>
               <View style={styles.cardSizeOptions}>
                 {CARD_SIZE_OPTIONS.map(option => {
