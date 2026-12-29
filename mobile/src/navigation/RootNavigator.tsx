@@ -23,6 +23,7 @@ import { JoinRoomScreen } from '../screens/JoinRoomScreen';
 import { LoginScreen } from '../screens/LoginScreen';
 import { OutboxScreen } from '../screens/OutboxScreen';
 import { ProfileScreen } from '../screens/ProfileScreen';
+import { TodayCardsScreen } from '../screens/TodayCardsScreen';
 import { useSessionStore } from '../store/sessionStore';
 import { colors } from '../theme/colors';
 import { handwritingFont } from '../theme/typography';
@@ -238,6 +239,16 @@ function RootStack() {
             name="GroupRoom"
             component={GroupRoomScreen}
             options={{ headerShown: false }}
+          />
+          <Stack.Screen
+            name="TodayCards"
+            component={TodayCardsScreen}
+            options={{
+              title: '오늘의 꿈카드',
+              // iOS 26 goes back on a swipe from anywhere, which is how the
+              // cards are pulled. The edge swipe stays.
+              fullScreenGestureEnabled: false,
+            }}
           />
           <Stack.Screen
             name="Compose"

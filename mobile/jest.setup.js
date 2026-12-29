@@ -63,7 +63,9 @@ jest.mock('react-native-reanimated', () => {
       createAnimatedComponent: (component) => component,
     },
     useAnimatedStyle: (updater) => updater(),
-    useSharedValue: (value) => ({ value }),
+    useSharedValue: (value) => require('react').useRef({ value }).current,
+    useAnimatedScrollHandler: (onScroll) => (event) => onScroll(event.nativeEvent),
+    useAnimatedReaction: jest.fn(),
     withSpring: (value) => value,
     withTiming: (value, _config, onFinish) => {
       onFinish?.(true);

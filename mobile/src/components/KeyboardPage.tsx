@@ -7,22 +7,35 @@ import {
 } from 'react-native';
 import { colors } from '../theme/colors';
 
-/**
- * Full-screen modal body that stays above the keyboard. On Android `height`
- * re-lays out forever after the keyboard closes, and `padding` keeps a stale
- * navigation-bar gap, so avoidance is only on while the keyboard is showing.
- * Put safe-area padding on the child: this view overrides its own.
- */
-export function KeyboardPage({ children }: { children: ReactNode }) {
+export function useKeyboardShown() {
   const [shown, setShown] = useState(false);
   useEffect(() => {
-    const show = Keyboard.addListener('keyboardDidShow', () => setShown(true));
-    const hide = Keyboard.addListener('keyboardDidHide', () => setShown(false));
+    // Only iOS announces the keyboard before it moves.
+    const ios = Platform.OS === 'ios';
+    const show = Keyboard.addListener(
+      ios ? 'keyboardWillShow' : 'keyboardDidShow',
+      () => setShown(true),
+    );
+    const hide = Keyboard.addListener(
+      ios ? 'keyboardWillHide' : 'keyboardDidHide',
+      () => setShown(false),
+    );
     return () => {
       show.remove();
       hide.remove();
     };
   }, []);
+  return shown;
+}
+
+/**
+ * Full-screen body that stays above the keyboard. On Android `height`
+ * re-lays out forever after the keyboard closes, and `padding` keeps a stale
+ * navigation-bar gap, so avoidance is only on while the keyboard is showing.
+ * Put safe-area padding on the child: this view overrides its own.
+ */
+export function KeyboardPage({ children }: { children: ReactNode }) {
+  const shown = useKeyboardShown();
   return (
     <KeyboardAvoidingView
       behavior="padding"
