@@ -1730,7 +1730,7 @@ export function ComposeScreen({ navigation }: Props) {
         ) : (
           <ConfirmCard
             title="꿈 내용을 AI에 보낼까요?"
-            message="적어주신 꿈 내용은 글을 쓰는 Anthropic(Claude)과 그림을 그리는 Replicate로 전송돼요. 이름이나 이메일 같은 계정 정보는 보내지 않아요. 동의하면 다음부터는 묻지 않아요."
+            message="글과 그림을 만들기 위해 꿈 내용을 AI 업체(Anthropic, Replicate)에 보내요. 이름과 이메일은 보내지 않아요."
             confirmText="동의하고 만들기"
             onConfirm={acceptAiSharing}
             onCancel={() => setIsAskingAiConsent(false)}
