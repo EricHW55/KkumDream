@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from functools import lru_cache
 from io import BytesIO
 from uuid import UUID, uuid4
@@ -9,6 +10,8 @@ from botocore.exceptions import BotoCoreError, ClientError
 from PIL import Image
 
 from app.core.config import settings
+
+logger = logging.getLogger(__name__)
 
 
 async def store_generated_image(dream_id: UUID, source_url: str) -> tuple[str, str]:
@@ -43,10 +46,16 @@ async def store_profile_image(user_id: UUID, image_bytes: bytes) -> str:
     return f"{settings.r2_public_base_url}/{avatar_key}"
 
 
-async def delete_profile_image(image_url: str | None, keep_url: str | None = None) -> None:
+async def delete_profile_image(
+    user_id: UUID, image_url: str | None, keep_url: str | None = None
+) -> None:
     if not image_url or image_url == keep_url:
         return
-    await asyncio.to_thread(_delete_profile_image, image_url, keep_url)
+    await asyncio.to_thread(_delete_profile_image, user_id, image_url, keep_url)
+
+
+async def delete_all_profile_images(user_id: UUID) -> None:
+    await asyncio.to_thread(_delete_all_profile_images, user_id)
 
 
 async def store_front_preview(
@@ -130,11 +139,12 @@ def _upload(key: str, body: bytes) -> None:
     )
 
 
-def _delete_profile_image(image_url: str, keep_url: str | None = None) -> None:
+def _delete_profile_image(user_id: UUID, image_url: str, keep_url: str | None = None) -> None:
     try:
         key = _key_from_public_url(image_url)
         keep_key = _key_from_public_url(keep_url) if keep_url else None
-        if key is None or key == keep_key:
+        # Users can set their image URL to anything, including someone else's file.
+        if key is None or key == keep_key or not key.startswith(f"profiles/{user_id}/"):
             return
         client = _r2_client()
         client.delete_object(Bucket=settings.r2_bucket, Key=key)
@@ -142,6 +152,26 @@ def _delete_profile_image(image_url: str, keep_url: str | None = None) -> None:
         # Old profile images are cleanup-only; a failed delete should not break
         # an otherwise successful profile update.
         pass
+
+
+def _delete_all_profile_images(user_id: UUID) -> None:
+    """Delete by folder, not by saved URL, so files left by earlier changes go too."""
+    try:
+        client = _r2_client()
+        response = client.list_objects_v2(
+            Bucket=settings.r2_bucket, Prefix=f"profiles/{user_id}/"
+        )
+        stored = [{"Key": obj["Key"]} for obj in response.get("Contents", [])]
+        if not stored:
+            return
+        result = client.delete_objects(
+            Bucket=settings.r2_bucket, Delete={"Objects": stored, "Quiet": True}
+        )
+        if result.get("Errors"):
+            logger.warning("Some profile images of deleted user %s remain", user_id)
+    except (BotoCoreError, ClientError, RuntimeError):
+        # The account is already deleted; the log tells us which folder to clean up.
+        logger.warning("Could not delete profile images of user %s", user_id, exc_info=True)
 
 
 def _key_from_public_url(image_url: str | None) -> str | None:

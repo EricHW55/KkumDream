@@ -15,6 +15,7 @@ from app.models.safety import UserBlock
 from app.models.social import Favorite, FeaturedDream, RoomProfile
 from app.models.user import DeviceToken, User
 from app.services.apple_auth_service import revoke_apple_access
+from app.services.storage_service import delete_all_profile_images
 
 
 async def get_user(session: AsyncSession, user_id: UUID) -> User | None:
@@ -87,6 +88,7 @@ async def delete_user_account(session: AsyncSession, user_id: UUID) -> None:
     user.provider_user_id = f"deleted:{user.id}"
     user.deleted_at = now
     await session.commit()
+    await delete_all_profile_images(user_id)
     if apple_refresh_token:
         await revoke_apple_access(apple_refresh_token)
 
