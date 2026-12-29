@@ -1,4 +1,6 @@
 export const API_BASE_URL = 'https://kkumdream-backend.fly.dev/api/v1';
+// Serves the /r/ invite and /d/ card pages that open the app.
+export const SHARE_BASE_URL = 'https://kkumdream-backend.fly.dev';
 export const PRIVACY_POLICY_URL = 'https://kkumdream-backend.fly.dev/privacy';
 export const TERMS_OF_SERVICE_URL = 'https://kkumdream-backend.fly.dev/terms';
 export const ANDROID_PACKAGE_NAME = 'com.kkumdreammobile';

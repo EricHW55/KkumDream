@@ -1499,7 +1499,7 @@ def build_account_deletion_html(app_name: str, support_email: str) -> str:
 
       <h2>삭제 요청 방법</h2>
       <ol>
-        <li>앱에서 사용한 Google 계정 이메일 주소를 확인합니다.</li>
+        <li>로그인에 사용한 Apple 또는 Google 계정의 이메일 주소를 확인합니다. Apple 로그인에서 이메일을 숨겼다면 앱의 내 정보에 표시된 주소를 사용해 주세요.</li>
         <li>
           <a href="mailto:{escaped_email}?subject={escaped_app_name}%20계정%20삭제%20요청">
             {escaped_email}
@@ -1580,8 +1580,8 @@ _LEGAL_PAGE_STYLE = """
 """
 
 # Bump when the policy/terms text materially changes.
-_PRIVACY_LAST_UPDATED = "2026년 6월 10일"
-_TERMS_LAST_UPDATED = "2026년 6월 10일"
+_PRIVACY_LAST_UPDATED = "2026년 12월 29일"
+_TERMS_LAST_UPDATED = "2026년 12월 29일"
 
 
 def build_privacy_policy_html(app_name: str, support_email: str) -> str:
@@ -1607,9 +1607,10 @@ def build_privacy_policy_html(app_name: str, support_email: str) -> str:
 
       <h2>1. 수집하는 정보</h2>
       <ul>
-        <li><strong>계정 정보</strong>: Google 계정으로 로그인할 때 제공되는 이메일 주소, 이름, 프로필 사진.</li>
+        <li><strong>계정 정보</strong>: Google 계정으로 로그인할 때 제공되는 이메일 주소, 이름, 프로필 사진.
+          Apple 계정으로 로그인할 때 이용자가 공유하기로 선택한 이름과 이메일 주소(이메일 숨기기를 선택하면 Apple이 만든 전달용 주소).</li>
         <li><strong>프로필 설정</strong>: 이용자가 설정한 닉네임, 선택하거나 직접 업로드한 프로필 이미지.</li>
-        <li><strong>이용자 콘텐츠</strong>: 작성한 꿈카드(제목·내용·이미지), 댓글, 반응, 친구 및 방 참여 정보.</li>
+        <li><strong>이용자 콘텐츠</strong>: 작성한 꿈 메모와 꿈카드(제목·내용·이미지), 댓글, 방 채팅 메시지, 반응, 친구 및 방 참여 정보.</li>
         <li><strong>결제 정보</strong>: 구독("꿈드림 패스") 구매 시 앱 마켓이 발급한 구매 영수증·토큰과 구독 활성화 상태.
           실제 카드 번호 등 결제 수단 정보는 Apple App Store 또는 Google Play가 처리하며 서비스는 보관하지 않습니다.</li>
         <li><strong>기기 및 알림 정보</strong>: 푸시 알림 발송을 위한 기기 토큰, 앱 설정 값.</li>
@@ -1619,7 +1620,7 @@ def build_privacy_policy_html(app_name: str, support_email: str) -> str:
       <h2>2. 이용 목적</h2>
       <ul>
         <li>회원 식별 및 로그인, 서비스 제공 및 운영.</li>
-        <li>꿈카드 작성·전달·보관, 댓글·친구·방 기능 제공.</li>
+        <li>꿈카드 작성·전달·보관, 댓글·채팅·친구·방 기능 제공.</li>
         <li>구독 결제 처리 및 권한 관리, 구매 복원.</li>
         <li>푸시 알림 발송(이용자가 설정한 알림에 한함).</li>
         <li>신고·차단 처리, 부정 이용 방지, 서비스 안전 및 법적 의무 이행.</li>
@@ -1628,11 +1629,18 @@ def build_privacy_policy_html(app_name: str, support_email: str) -> str:
       <h2>3. 제3자 서비스 및 처리 위탁</h2>
       <p>서비스는 운영을 위해 아래 제3자 서비스를 이용합니다.</p>
       <ul>
+        <li><strong>Apple 로그인</strong> — 회원 인증.</li>
         <li><strong>Google 로그인</strong> — 회원 인증.</li>
         <li><strong>Firebase Cloud Messaging (Google)</strong> — 푸시 알림 발송.</li>
-        <li><strong>AI 이미지 생성 제공자</strong> — 꿈 내용을 바탕으로 한 카드 이미지 생성.</li>
+        <li><strong>Anthropic (Claude)</strong> — 이용자가 적은 꿈 메모와 선택한 무드·어체·분량을 받아 카드 문장과 그림 설명을 작성.</li>
+        <li><strong>Replicate</strong> — 위에서 만든 그림 설명을 받아 카드 이미지를 생성.</li>
         <li><strong>Apple App Store / Google Play</strong> — 구독 결제 처리.</li>
       </ul>
+
+      <p>
+        꿈 메모는 이용자가 앱에서 AI 전송에 동의한 경우에만 Anthropic과 Replicate로 전달되며, 이름·이메일 등 계정 정보는 함께 보내지 않습니다.
+        동의하지 않으면 AI 카드 만들기를 제외한 기능을 이용할 수 있습니다.
+      </p>
 
       <h2>4. 보관 및 삭제</h2>
       <p>
@@ -1697,13 +1705,13 @@ def build_terms_html(app_name: str, support_email: str) -> str:
 
       <h2>2. 계정</h2>
       <p>
-        서비스는 Google 계정을 통한 로그인을 제공합니다. 이용자는 자신의 계정 활동에 대한 책임이 있으며,
+        서비스는 Apple 또는 Google 계정을 통한 로그인을 제공합니다. 이용자는 자신의 계정 활동에 대한 책임이 있으며,
         언제든지 앱 내에서 계정을 삭제할 수 있습니다.
       </p>
 
       <h2>3. 이용자 콘텐츠 및 금지 행위</h2>
       <p>
-        서비스는 이용자가 만든 콘텐츠(꿈카드, 댓글 등)를 다룹니다. 이용자는 다음 행위를 해서는 안 됩니다.
+        서비스는 이용자가 만든 콘텐츠(꿈카드, 댓글, 채팅 등)를 다룹니다. 이용자는 다음 행위를 해서는 안 됩니다.
       </p>
       <ul>
         <li>불쾌감을 주거나 모욕적·폭력적·음란하거나 불법적인 콘텐츠 게시.</li>

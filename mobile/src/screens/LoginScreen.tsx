@@ -1,45 +1,25 @@
-import { useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 
-import { loginWithGoogleIdToken } from '../api/auth';
-import { getGoogleIdToken } from '../auth/googleSignIn';
+import { useSocialLogin } from '../auth/useSocialLogin';
+import { AppleLoginButton } from '../components/AppleLoginButton';
+import { LoginAgreement } from '../components/LegalLinks';
 import { LoginSky } from '../components/LoginSky';
 import { MoonAvatar } from '../components/MoonAvatar';
 import { PaperTextureOverlay } from '../components/PaperTextureOverlay';
 import { GOOGLE_IOS_CLIENT_ID, GOOGLE_WEB_CLIENT_ID } from '../config/env';
-import { useSessionStore } from '../store/sessionStore';
 import { colors } from '../theme/colors';
 import { interactionStyles } from '../theme/interactions';
 import { handwritingFont, fontFamily } from '../theme/typography';
 
 export function LoginScreen() {
   const insets = useSafeAreaInsets();
-  const setSession = useSessionStore(state => state.setSession);
-  const [error, setError] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const { loginWithApple, loginWithGoogle, error, isSubmitting } =
+    useSocialLogin();
   const isGoogleConfigured =
     GOOGLE_WEB_CLIENT_ID.length > 0 &&
     (Platform.OS === 'android' || GOOGLE_IOS_CLIENT_ID.length > 0);
-
-  const login = async () => {
-    setError(null);
-    setIsSubmitting(true);
-    try {
-      const idToken = await getGoogleIdToken();
-      const session = await loginWithGoogleIdToken(idToken);
-      setSession(session.accessToken, session.user);
-    } catch (nextError) {
-      setError(
-        nextError instanceof Error
-          ? nextError.message
-          : 'Google 로그인에 실패했어요.',
-      );
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
 
   return (
     <View
@@ -73,10 +53,11 @@ export function LoginScreen() {
               </Text>
             </View>
           ) : null}
+          <AppleLoginButton disabled={isSubmitting} onPress={loginWithApple} />
           <Pressable
             accessibilityRole="button"
             disabled={!isGoogleConfigured || isSubmitting}
-            onPress={login}
+            onPress={loginWithGoogle}
             style={({ pressed }) => [
               styles.googleButton,
               (!isGoogleConfigured || isSubmitting) && styles.disabledButton,
@@ -97,6 +78,7 @@ export function LoginScreen() {
         <Text style={styles.tagline}>
           하루에 하나, 내가 꾼 꿈을 친구에게 선물해보세요.
         </Text>
+        <LoginAgreement />
 
         {!isGoogleConfigured ? (
           <Text style={styles.setupText}>
@@ -180,13 +162,14 @@ const styles = StyleSheet.create({
   },
   footer: {
     gap: 7,
-    marginBottom: 160,
+    marginBottom: 112,
     alignItems: 'center',
     zIndex: 1,
   },
   action: {
     width: '73%',
     alignSelf: 'center',
+    gap: 10,
   },
   errorBanner: {
     position: 'absolute',

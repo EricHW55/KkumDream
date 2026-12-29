@@ -56,6 +56,10 @@ class Settings(BaseSettings):
     apple_iap_key_id: str | None = None
     apple_iap_private_key: str | None = None
     ios_bundle_id: str = "com.kkumdreammobile"
+    # Sign in with Apple. The key revokes access when an account is deleted.
+    apple_team_id: str = "84RZU4BF8M"
+    apple_sign_in_key_id: str | None = None
+    apple_sign_in_private_key: str | None = None
     # Service account email Pub/Sub uses to sign OIDC tokens on RTDN push requests.
     google_play_rtdn_audience: str | None = None
     google_play_rtdn_service_account: str | None = None
@@ -86,7 +90,7 @@ class Settings(BaseSettings):
     pass_description: str = "프리미엄 카드 디자인을 모두 잠금 해제하고, 마음을 더 예쁘게 전해보세요."
     pass_original_price_label: str = "₩2,900"
 
-    share_base_url: str = "https://kkumdream.app"
+    share_base_url: str = "https://kkumdream-backend.fly.dev"
     share_token_default_expire_days: int = 30
     android_package_name: str = "com.kkumdreammobile"
     android_play_store_url: str = (
@@ -126,6 +130,11 @@ class Settings(BaseSettings):
         if missing:
             joined = ", ".join(missing)
             raise RuntimeError(f"Production settings are incomplete: {joined}")
+        if not (self.apple_sign_in_key_id and self.apple_sign_in_private_key):
+            logger.error(
+                "APPLE_SIGN_IN_KEY_ID or APPLE_SIGN_IN_PRIVATE_KEY is not set: "
+                "deleted accounts keep their Sign in with Apple access"
+            )
         if not self.google_web_client_id:
             logger.error(
                 "GOOGLE_WEB_CLIENT_ID is not set: Google sign-in accepts tokens issued to any app"

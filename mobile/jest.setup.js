@@ -36,6 +36,22 @@ jest.mock('@react-native-google-signin/google-signin', () => ({
   },
 }));
 
+jest.mock('@invertase/react-native-apple-authentication', () => {
+  const AppleButton = () => null;
+  AppleButton.Style = { WHITE_OUTLINE: 'WhiteOutline' };
+  AppleButton.Type = { CONTINUE: 'Continue' };
+  return {
+    AppleButton,
+    appleAuth: {
+      isSupported: true,
+      Error: { CANCELED: '1001' },
+      Operation: { LOGIN: 1 },
+      Scope: { EMAIL: 0, FULL_NAME: 1 },
+      performRequest: jest.fn(),
+    },
+  };
+});
+
 jest.mock('@react-native-firebase/messaging', () => {
   const messaging = jest.fn(() => ({
     getToken: jest.fn(() => Promise.resolve('mock-fcm-token')),
@@ -83,7 +99,8 @@ jest.mock('react-native-worklets', () => ({
 // Keep the app smoke test isolated from native stores, devices and external APIs.
 jest.mock('react-native-iap', () => ({
   initConnection: jest.fn(async () => true),
-  endConnection: jest.fn(),
+  endConnection: jest.fn(async () => true),
+  finishTransaction: jest.fn(async () => undefined),
   purchaseErrorListener: jest.fn(() => ({ remove: jest.fn() })),
   purchaseUpdatedListener: jest.fn(() => ({ remove: jest.fn() })),
   getAvailablePurchases: jest.fn(async () => []),

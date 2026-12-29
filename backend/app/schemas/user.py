@@ -19,6 +19,13 @@ class GoogleLoginRequest(ApiModel):
     id_token: str = Field(min_length=20)
 
 
+class AppleLoginRequest(ApiModel):
+    identity_token: str = Field(min_length=20)
+    authorization_code: str | None = None
+    nonce: str = Field(min_length=1)
+    full_name: str | None = Field(default=None, max_length=200)
+
+
 class AuthSessionOut(ApiModel):
     access_token: str
     token_type: str = "bearer"

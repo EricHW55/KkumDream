@@ -12,11 +12,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import current_user_id, db_session
 from app.core.config import settings
 from app.core.security import create_app_access_token
-from app.schemas.user import AuthSessionOut, GoogleLoginRequest, UserOut, UserUpdate
+from app.models.user import User
+from app.schemas.user import (
+    AppleLoginRequest,
+    AuthSessionOut,
+    GoogleLoginRequest,
+    UserOut,
+    UserUpdate,
+)
+from app.services.apple_auth_service import (
+    exchange_apple_authorization_code,
+    verify_apple_identity_token,
+)
 from app.services.user_service import (
     delete_user_account,
-    get_or_create_google_user,
     get_or_create_mock_user,
+    get_or_create_social_user,
     get_user,
     update_user_profile,
 )
@@ -43,13 +54,38 @@ async def google_login(
     session: AsyncSession = Depends(db_session),
 ) -> AuthSessionOut:
     google_user = await _verify_google_id_token(payload.id_token)
-    user = await get_or_create_google_user(
+    user = await get_or_create_social_user(
         session,
-        provider_user_id=google_user["sub"],
+        "google",
+        google_user["sub"],
         email=google_user["email"],
-        nickname=google_user.get("name") or google_user.get("email"),
+        nickname=google_user.get("name") or google_user["email"],
         profile_image_url=google_user.get("picture"),
     )
+    return _start_session(user)
+
+
+@router.post("/apple", response_model=AuthSessionOut)
+async def apple_login(
+    payload: AppleLoginRequest,
+    session: AsyncSession = Depends(db_session),
+) -> AuthSessionOut:
+    apple_user = await verify_apple_identity_token(payload.identity_token, payload.nonce)
+    user = await get_or_create_social_user(
+        session,
+        "apple",
+        apple_user["sub"],
+        email=apple_user.get("email"),
+        # Apple shares the name only once, and people may hide their email.
+        nickname=(payload.full_name or "").strip() or "꿈드림 친구",
+        apple_refresh_token=await exchange_apple_authorization_code(
+            payload.authorization_code
+        ),
+    )
+    return _start_session(user)
+
+
+def _start_session(user: User) -> AuthSessionOut:
     if user.deleted_at is not None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

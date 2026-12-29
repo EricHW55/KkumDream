@@ -18,5 +18,7 @@ __pycache__/
 .env
 .env.*
 secrets/
+*.jks
+*.p8
 .idea/
 .vscode/

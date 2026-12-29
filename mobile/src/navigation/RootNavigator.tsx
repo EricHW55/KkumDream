@@ -13,6 +13,7 @@ import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
 import { HaloShadow } from '../components/HaloShadow';
 import { PaperTextureOverlay } from '../components/PaperTextureOverlay';
+import { SHARE_BASE_URL } from '../config/env';
 import { ClaimDreamScreen } from '../screens/ClaimDreamScreen';
 import { ComposeScreen } from '../screens/ComposeScreen';
 import { DreamDetailScreen } from '../screens/DreamDetailScreen';
@@ -38,7 +39,7 @@ const TAB_BAR_BASE_PADDING_BOTTOM = 8;
 const TAB_BAR_SEPARATOR_HEIGHT = 18;
 
 const linking: LinkingOptions<RootStackParamList> = {
-  prefixes: ['kkumdream://', 'https://kkumdream.app'],
+  prefixes: ['kkumdream://', SHARE_BASE_URL],
   config: {
     // Links opened from a cold start get home underneath, so back works.
     initialRouteName: 'MainTabs',

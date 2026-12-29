@@ -7,11 +7,13 @@ from fastapi import HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
 from firebase_admin import messaging
 from google.auth.exceptions import GoogleAuthError, TransportError
+from sqlalchemy.exc import IntegrityError
 
 from app.api.routes import auth
 from app.core import security
 from app.core.config import settings
-from app.services import billing_service, push_service
+from app.models.user import User
+from app.services import billing_service, push_service, user_service
 
 
 @pytest.mark.parametrize(
@@ -82,3 +84,30 @@ async def test_one_bad_token_does_not_stop_reconciliation(monkeypatch):
     monkeypatch.setattr(billing_service, "_write_status", write)
     assert await billing_service.reconcile_active_subscriptions(session) == 1
     write.assert_called_once_with(subs[1], "good", "status", None)
+
+
+async def test_long_account_name_fits_the_nickname_column():
+    session = AsyncMock()
+    session.add = Mock()
+    session.scalar.return_value = None
+
+    user = await user_service.get_or_create_social_user(
+        session, "google", "1", email="a@b.c", nickname="가" * 80
+    )
+
+    assert user.nickname == "가" * User.nickname.type.length
+
+
+async def test_repeated_first_login_returns_the_account_created_meanwhile():
+    created = User(nickname="달", provider="google", provider_user_id="1")
+    session = AsyncMock()
+    session.add = Mock()
+    session.scalar.side_effect = [None, created]
+    session.commit.side_effect = [IntegrityError("insert", {}, Exception()), None]
+
+    user = await user_service.get_or_create_social_user(
+        session, "google", "1", email="a@b.c", nickname="달"
+    )
+
+    assert user is created
+    session.rollback.assert_awaited_once()
