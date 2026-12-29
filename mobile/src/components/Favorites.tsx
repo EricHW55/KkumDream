@@ -7,7 +7,13 @@ import {
 } from '@tanstack/react-query';
 import { Star } from 'lucide-react-native';
 import { memo } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  Pressable,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { requestJson, requestVoid } from '../api/httpClient';
 import { useSessionStore } from '../store/sessionStore';
 import { colors } from '../theme/colors';
@@ -125,15 +131,17 @@ function FavoriteStar({
         change.mutate(!selected);
       }}
     >
-      {pending ? (
-        <ActivityIndicator color={colors.primary} />
-      ) : (
-        <Star
-          size={21}
-          color={colors.textSecondary}
-          fill={checked ? colors.starAccent : colors.cardBase}
-        />
-      )}
+      <View style={overlay && styles.badge}>
+        {pending ? (
+          <ActivityIndicator color={colors.primary} />
+        ) : (
+          <Star
+            size={overlay ? 14 : 21}
+            color={colors.textSecondary}
+            fill={checked ? colors.starAccent : colors.cardBase}
+          />
+        )}
+      </View>
     </Pressable>
   );
 }
@@ -144,11 +152,21 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  // Only the badge is small; the touch area keeps its full size.
   overlay: {
     position: 'absolute',
     right: 0,
     top: 0,
+    padding: 4,
+    alignItems: 'flex-end',
+    justifyContent: 'flex-start',
+  },
+  badge: {
+    width: 19,
+    height: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
     backgroundColor: colors.cardBase,
-    borderRadius: 22,
+    borderRadius: 10,
   },
 });
