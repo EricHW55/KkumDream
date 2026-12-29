@@ -20,7 +20,7 @@ class Calls(list):
 def replicate_api(monkeypatch):
     """Serve the real Replicate client from memory. Returns the requests it made."""
 
-    def serve(final_status, polls_until_final=1, error=None, throttled=0):
+    def serve(final_status, polls_until_final=1, error=None, throttled=0, refused=None):
         calls = Calls()
 
         def handle(request):
@@ -29,6 +29,8 @@ def replicate_api(monkeypatch):
                 calls.inputs.append(json.loads(request.content)["input"])
             if len(calls) <= throttled:
                 return httpx.Response(429, json={"detail": "Request was throttled."})
+            if refused:
+                return httpx.Response(refused, json={"detail": "refused"})
             polls = sum(method == "GET" for method, _ in calls)
             status = final_status if polls >= polls_until_final else "starting"
             if request.url.path.endswith("/cancel"):
@@ -109,9 +111,23 @@ async def test_waits_out_the_rate_limit_instead_of_failing_the_card(replicate_ap
 
 async def test_gives_up_when_the_rate_limit_never_clears(replicate_api):
     calls = replicate_api("succeeded", throttled=100)
-    with pytest.raises(Exception, match="throttled"):
+    with pytest.raises(service.ImageServiceUnavailable, match="throttled"):
         await service.generate_image_url("p")
     assert len(calls) == service.RATE_LIMIT_TRIES
+
+
+@pytest.mark.parametrize(
+    ("status", "job_is_at_fault"),
+    # Replicate does not document its out-of-credit status, so only bad input blames the job.
+    [(400, True), (422, True), (401, False), (402, False), (403, False), (500, False)],
+)
+async def test_a_refused_request_blames_the_job_only_for_bad_input(
+    replicate_api, status, job_is_at_fault
+):
+    replicate_api("succeeded", refused=status)
+    with pytest.raises(Exception, match="refused") as caught:
+        await service.generate_image_url("p")
+    assert isinstance(caught.value, service.ImageServiceUnavailable) is not job_is_at_fault
 
 
 async def test_generation_over_the_time_limit_is_cancelled(replicate_api, monkeypatch):
