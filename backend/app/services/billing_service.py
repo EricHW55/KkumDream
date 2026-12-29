@@ -271,7 +271,8 @@ def _normalize_apple_transaction(data: dict) -> SubscriptionStatus:
         auto_renewing=False,
         obfuscated_external_account_id=None,
         original_transaction_id=data.get("originalTransactionId"),
-        app_account_token=data.get("appAccountToken"),
+        # UUIDs differ only by case between StoreKit, Apple's payload and our user ids.
+        app_account_token=(data.get("appAccountToken") or "").lower() or None,
         raw=data,
     )
 

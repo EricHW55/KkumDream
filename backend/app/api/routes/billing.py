@@ -79,7 +79,7 @@ async def verify_purchase(
             verified = await billing_service.verify_apple_purchase_token(payload.purchase_token)
             if (
                 payload.app_account_token
-                and verified.app_account_token != payload.app_account_token
+                and verified.app_account_token != payload.app_account_token.lower()
             ):
                 raise BillingVerificationError("App account token mismatch")
             existing = None
