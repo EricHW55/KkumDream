@@ -36,6 +36,7 @@ import { fetchBlockedUsers, unblockUser } from '../api/safety';
 import { signOutGoogle } from '../auth/googleSignIn';
 import { CollapsiblePanel, usePanelProgress } from '../components/CollapsiblePanel';
 import { useConfirmDialog } from '../components/ConfirmDialog';
+import { LegalLinks } from '../components/LegalLinks';
 import { PassBadge } from '../components/PassBadge';
 import {
   DEFAULT_PROFILE_AVATAR,
@@ -44,11 +45,7 @@ import {
   normalizeProfileAvatarValue,
 } from '../components/ProfileAvatar';
 import { Screen } from '../components/Screen';
-import {
-  ANDROID_PACKAGE_NAME,
-  PRIVACY_POLICY_URL,
-  TERMS_OF_SERVICE_URL,
-} from '../config/env';
+import { ANDROID_PACKAGE_NAME } from '../config/env';
 import { useEntitlement, usePassInfo } from '../hooks/usePass';
 import { usePassPurchaseRecovery } from '../hooks/usePassPurchaseRecovery';
 import { useSessionStore } from '../store/sessionStore';
@@ -962,27 +959,7 @@ export function ProfileScreen() {
             화면에서 처리되며, 환불이 승인되면 서버가 알림을 받아 패스 권한을
             회수합니다.
           </Text>
-          <View style={styles.legalLinks}>
-            <Pressable
-              accessibilityRole="link"
-              onPress={() => {
-                Linking.openURL(TERMS_OF_SERVICE_URL).catch(() => undefined);
-              }}
-              hitSlop={8}
-            >
-              <Text style={styles.legalLinkText}>이용약관</Text>
-            </Pressable>
-            <Text style={styles.legalLinkDivider}>·</Text>
-            <Pressable
-              accessibilityRole="link"
-              onPress={() => {
-                Linking.openURL(PRIVACY_POLICY_URL).catch(() => undefined);
-              }}
-              hitSlop={8}
-            >
-              <Text style={styles.legalLinkText}>개인정보 처리방침</Text>
-            </Pressable>
-          </View>
+          <LegalLinks />
         </View>
 
         <Pressable
@@ -1239,24 +1216,6 @@ const styles = StyleSheet.create({
     ...handwritingFont('800'),
     fontSize: 13,
     includeFontPadding: false,
-  },
-  legalLinks: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 2,
-  },
-  legalLinkText: {
-    color: colors.primaryDark,
-    ...handwritingFont('700'),
-    fontSize: 13,
-    textDecorationLine: 'underline',
-    includeFontPadding: false,
-  },
-  legalLinkDivider: {
-    color: colors.textMuted,
-    fontFamily: fontFamily.handwritten,
-    fontSize: 13,
   },
   settingsHeader: {
     flexDirection: 'row',

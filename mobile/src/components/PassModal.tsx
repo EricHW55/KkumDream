@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -12,12 +13,14 @@ import { Moon } from 'lucide-react-native';
 
 import { getPlatformPassProductId } from '../api/billing';
 import { usePassInfo } from '../hooks/usePass';
+import { usePassPurchaseRecovery } from '../hooks/usePassPurchaseRecovery';
 import { getAppAccountToken, getObfuscatedAccountId } from '../services/billingAccount';
 import { processPassPurchase } from '../services/passPurchases';
 import { usePassModalStore } from '../store/passModalStore';
 import { useSessionStore } from '../store/sessionStore';
 import { colors } from '../theme/colors';
 import { handwritingFont, fontFamily } from '../theme/typography';
+import { LegalLinks } from './LegalLinks';
 import {
   endBilling,
   fetchPassProduct,
@@ -30,7 +33,10 @@ import {
   type Purchase,
 } from '../services/iap';
 
-type Status = 'idle' | 'purchasing' | 'verifying' | 'success';
+type Status = 'idle' | 'purchasing' | 'verifying' | 'restoring' | 'success';
+
+const STORE_ACCOUNT = Platform.OS === 'ios' ? 'Apple 계정' : 'Google Play 계정';
+const RENEWAL_TERMS = `${STORE_ACCOUNT}으로 결제되고 매월 자동으로 갱신돼요. 다음 결제일 24시간 전까지 스토어의 구독 관리에서 해지할 수 있어요.`;
 
 function isUserCancelled(error: { code?: string } | null | undefined): boolean {
   const code = error?.code ?? '';
@@ -44,6 +50,7 @@ export function PassModal() {
   const userId = useSessionStore(state => state.userId);
   const { data: passInfo } = usePassInfo();
   const queryClient = useQueryClient();
+  const recoverPassPurchases = usePassPurchaseRecovery();
 
   const [product, setProduct] = useState<PassProduct | null>(null);
   const [isLoadingProduct, setIsLoadingProduct] = useState(false);
@@ -137,6 +144,8 @@ export function PassModal() {
   }, [isOpen, productId]);
 
   const priceLabel = getDisplayPrice(product) ?? '1,900원';
+  // The original price is written in won, so it only compares with won.
+  const isWonPrice = /[₩￦원]/.test(priceLabel);
 
   const handlePurchase = async () => {
     if (!productId) {
@@ -163,13 +172,28 @@ export function PassModal() {
     }
   };
 
+  const handleRestore = async () => {
+    setError(null);
+    setStatus('restoring');
+    try {
+      const restored = await recoverPassPurchases();
+      setStatus(restored > 0 ? 'success' : 'idle');
+      if (restored === 0) {
+        setError('복원할 활성 패스 구매 내역이 없어요.');
+      }
+    } catch {
+      setStatus('idle');
+      setError('구매 내역을 복원하지 못했어요. 잠시 후 다시 시도해 주세요.');
+    }
+  };
+
   const handleClose = () => {
     setStatus('idle');
     setError(null);
     close();
   };
 
-  const busy = status === 'purchasing' || status === 'verifying';
+  const busy = status !== 'idle' && status !== 'success';
   const purchaseDisabled = busy || isLoadingProduct || !product;
 
   return (
@@ -202,12 +226,14 @@ export function PassModal() {
           ) : (
             <>
               <View style={styles.priceRow}>
-                <View style={styles.originalPriceWrap}>
-                  <Text style={styles.originalPrice}>
-                    {passInfo?.originalPriceLabel ?? '₩2,900'}
-                  </Text>
-                  <View style={styles.originalPriceStrike} />
-                </View>
+                {isWonPrice ? (
+                  <View style={styles.originalPriceWrap}>
+                    <Text style={styles.originalPrice}>
+                      {passInfo?.originalPriceLabel ?? '₩2,900'}
+                    </Text>
+                    <View style={styles.originalPriceStrike} />
+                  </View>
+                ) : null}
                 <Text style={styles.price}>
                   {priceLabel}
                   <Text style={styles.priceUnit}> / 월</Text>
@@ -231,13 +257,27 @@ export function PassModal() {
                 )}
               </Pressable>
 
-              <Pressable
-                onPress={handleClose}
-                hitSlop={8}
-                disabled={busy}
-              >
-                <Text style={styles.laterText}>다음에 할게요</Text>
-              </Pressable>
+              <Text style={styles.renewalTerms}>{RENEWAL_TERMS}</Text>
+              <LegalLinks />
+
+              <View style={styles.secondaryActions}>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={handleRestore}
+                  hitSlop={8}
+                  disabled={busy}
+                >
+                  <Text style={styles.laterText}>구매 복원</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={handleClose}
+                  hitSlop={8}
+                  disabled={busy}
+                >
+                  <Text style={styles.laterText}>다음에 할게요</Text>
+                </Pressable>
+              </View>
             </>
           )}
         </Pressable>
@@ -353,7 +393,20 @@ const styles = StyleSheet.create({
     fontFamily: fontFamily.korean,
     fontSize: 14,
     color: colors.textMuted,
+  },
+  renewalTerms: {
+    fontFamily: fontFamily.korean,
+    fontSize: 12,
+    lineHeight: 18,
+    color: colors.textSecondary,
+    textAlign: 'center',
     marginTop: 14,
+    marginBottom: 8,
+  },
+  secondaryActions: {
+    flexDirection: 'row',
+    gap: 24,
+    marginTop: 18,
   },
   successBox: {
     width: '100%',

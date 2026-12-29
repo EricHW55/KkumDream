@@ -83,7 +83,8 @@ jest.mock('react-native-worklets', () => ({
 // Keep the app smoke test isolated from native stores, devices and external APIs.
 jest.mock('react-native-iap', () => ({
   initConnection: jest.fn(async () => true),
-  endConnection: jest.fn(),
+  endConnection: jest.fn(async () => true),
+  finishTransaction: jest.fn(async () => undefined),
   purchaseErrorListener: jest.fn(() => ({ remove: jest.fn() })),
   purchaseUpdatedListener: jest.fn(() => ({ remove: jest.fn() })),
   getAvailablePurchases: jest.fn(async () => []),
