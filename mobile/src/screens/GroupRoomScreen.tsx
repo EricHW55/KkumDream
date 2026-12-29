@@ -1,4 +1,4 @@
-import { RoomProfile } from '../components/RoomProfile';
+import { type FeaturedCard, RoomProfile } from '../components/RoomProfile';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
@@ -102,6 +102,7 @@ export function GroupRoomScreen({ navigation, route }: Props) {
   );
   const [isSettingsVisible, setIsSettingsVisible] = useState(false);
   const [profileId, setProfileId] = useState<string | null>(null);
+  const [featuredCard, setFeaturedCard] = useState<FeaturedCard | null>(null);
   const [isMembersVisible, setIsMembersVisible] = useState(false);
   const [roomNameDraft, setRoomNameDraft] = useState('');
   const [roomError, setRoomError] = useState<string | null>(null);
@@ -916,10 +917,28 @@ export function GroupRoomScreen({ navigation, route }: Props) {
         statusBarTranslucent
         navigationBarTranslucent
         visible={isMembersVisible || !!profileId}
-        onRequestClose={() => profileId ? setProfileId(null) : setIsMembersVisible(false)}
+        onRequestClose={() =>
+          featuredCard
+            ? setFeaturedCard(null)
+            : profileId
+            ? setProfileId(null)
+            : setIsMembersVisible(false)
+        }
       >
         {profileId ? (
-          <RoomProfile roomId={route.params.groupId} target={profileId} close={() => setProfileId(null)} />
+          <RoomProfile
+            roomId={route.params.groupId}
+            target={profileId}
+            close={() => setProfileId(null)}
+            card={featuredCard}
+            setCard={setFeaturedCard}
+            openDream={dream => {
+              setFeaturedCard(null);
+              setProfileId(null);
+              setIsMembersVisible(false);
+              openDreamDetail(dream);
+            }}
+          />
         ) : (
         <Pressable
           style={styles.modalBackdrop}

@@ -12,7 +12,12 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { dreamFixture } from '../__fixtures__/dream';
-import { RoomProfile, ShowcaseButton } from '../src/components/RoomProfile';
+import { DreamCard } from '../src/components/DreamCard';
+import {
+  type FeaturedCard,
+  RoomProfile,
+  ShowcaseButton,
+} from '../src/components/RoomProfile';
 import { useSessionStore } from '../src/store/sessionStore';
 import { useSettingsStore } from '../src/store/settingsStore';
 import { colors } from '../src/theme/colors';
@@ -34,6 +39,23 @@ let client: QueryClient;
 let featured: string[];
 let sent: string[];
 let saved: unknown;
+let canOpenCards: boolean;
+let openDream: jest.Mock;
+
+// Stands in for the room screen, which owns the enlarged card.
+function MemberProfile() {
+  const [card, setCard] = React.useState<FeaturedCard | null>(null);
+  return (
+    <RoomProfile
+      roomId="g"
+      target="u"
+      close={() => {}}
+      card={card}
+      setCard={setCard}
+      openDream={openDream}
+    />
+  );
+}
 
 async function open(element: React.ReactElement) {
   await act(async () => {
@@ -80,6 +102,8 @@ beforeEach(() => {
   featured = [];
   sent = ['a', 'b', 'c', 'd'];
   saved = undefined;
+  canOpenCards = true;
+  openDream = jest.fn();
   client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: Infinity } },
   });
@@ -87,6 +111,14 @@ beforeEach(() => {
   jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   jest.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     if (init?.method === 'PUT') saved = JSON.parse(String(init.body));
+    const dreamId = /\/dreams\/(\w+)$/.exec(String(input))?.[1];
+    if (dreamId && dreamId !== 'collection') {
+      return canOpenCards
+        ? new Response(
+            JSON.stringify({ ...dreamFixture, id: dreamId, title: '꿈 ' + dreamId }),
+          )
+        : new Response('{}', { status: 403 });
+    }
     const body = String(input).includes('/dreams/collection')
       ? sent.map(id => ({ ...dreamFixture, id, title: '꿈 ' + id }))
       : {
@@ -150,8 +182,54 @@ test('a featured card too old to be on the first page can still be removed', asy
   expect(saved).toEqual({ bio: '', dreamIds: ['a'] });
 });
 
+const settle = () =>
+  act(async () => {
+    await new Promise<void>(resolve => setTimeout(resolve, 50));
+  });
+const enlarge = async (id: string) => {
+  await act(async () =>
+    tree.root
+      .findAll(
+        node =>
+          node.props.accessibilityLabel === `꿈 ${id} 크게 보기` &&
+          typeof node.props.onPress === 'function',
+      )[0]
+      .props.onPress(),
+  );
+  await settle();
+};
+
+test('a featured card opens enlarged and then leads to its details', async () => {
+  featured = ['a', 'b'];
+  await open(<MemberProfile />);
+  await enlarge('b');
+
+  const enlarged = tree.root.findByType(DreamCard);
+  expect(enlarged.props.dream.id).toBe('b');
+  await act(async () => enlarged.props.onPress());
+  await settle();
+  expect(openDream).toHaveBeenCalledWith(expect.objectContaining({ id: 'b' }));
+});
+
+test('a card shared with other people only shows its front', async () => {
+  featured = ['a'];
+  canOpenCards = false;
+  await open(<MemberProfile />);
+  await enlarge('a');
+
+  expect(tree.root.findAllByType(DreamCard)).toHaveLength(0);
+  expect(
+    tree.root.findAll(
+      node =>
+        node.type === Text &&
+        /편지는 함께 받은 사람만/.test(String(node.props.children)),
+    ).length,
+  ).toBeGreaterThan(0);
+  expect(openDream).not.toHaveBeenCalled();
+});
+
 test.each([
-  ['a member profile', <RoomProfile roomId="g" target="u" close={() => {}} />],
+  ['a member profile', <MemberProfile />],
   ['my empty profile', <RoomProfile close={() => {}} />],
   ['the button on my page', <ShowcaseButton />],
 ])('%s is written in the handwriting font', async (_, element) => {
