@@ -19,7 +19,8 @@ export function configureGoogleSignIn() {
   configured = true;
 }
 
-export async function getGoogleIdToken() {
+/** Resolves to null when the person closes the Google window. */
+export async function getGoogleIdToken(): Promise<string | null> {
   if (!GOOGLE_WEB_CLIENT_ID) {
     throw new Error('GOOGLE_WEB_CLIENT_ID is not configured');
   }
@@ -32,8 +33,11 @@ export async function getGoogleIdToken() {
     await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
   }
   const result = await GoogleSignin.signIn();
-  if (result.type !== 'success' || !result.data.idToken) {
-    throw new Error('Google sign-in was cancelled');
+  if (result.type !== 'success') {
+    return null;
+  }
+  if (!result.data.idToken) {
+    throw new Error('Google sign-in returned no ID token');
   }
   return result.data.idToken;
 }

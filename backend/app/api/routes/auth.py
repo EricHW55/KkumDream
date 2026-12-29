@@ -15,8 +15,8 @@ from app.core.security import create_app_access_token
 from app.schemas.user import AuthSessionOut, GoogleLoginRequest, UserOut, UserUpdate
 from app.services.user_service import (
     delete_user_account,
-    get_or_create_google_user,
     get_or_create_mock_user,
+    get_or_create_social_user,
     get_user,
     update_user_profile,
 )
@@ -43,9 +43,10 @@ async def google_login(
     session: AsyncSession = Depends(db_session),
 ) -> AuthSessionOut:
     google_user = await _verify_google_id_token(payload.id_token)
-    user = await get_or_create_google_user(
+    user = await get_or_create_social_user(
         session,
-        provider_user_id=google_user["sub"],
+        "google",
+        google_user["sub"],
         email=google_user["email"],
         nickname=google_user.get("name") or google_user.get("email"),
         profile_image_url=google_user.get("picture"),

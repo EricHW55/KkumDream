@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy import delete, or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import BadRequestError
@@ -140,34 +141,43 @@ async def _remove_user_from_rooms(session: AsyncSession, user_id: UUID) -> None:
             group.owner_id = next_owner.user_id
 
 
-async def get_or_create_google_user(
+async def get_or_create_social_user(
     session: AsyncSession,
+    provider: str,
     provider_user_id: str,
+    *,
     email: str,
-    nickname: str | None,
-    profile_image_url: str | None,
+    nickname: str | None = None,
+    profile_image_url: str | None = None,
 ) -> User:
     stmt = select(User).where(
-        User.provider == "google",
+        User.provider == provider,
         User.provider_user_id == provider_user_id,
     )
     user = await session.scalar(stmt)
-    if user is not None:
-        user.email = email
-        user.nickname = user.nickname or nickname or email
-        user.profile_image_url = user.profile_image_url or profile_image_url
-        await session.commit()
-        await session.refresh(user)
-        return user
+    if user is None:
+        user = User(
+            nickname=(nickname or email)[: User.nickname.type.length],
+            email=email,
+            profile_image_url=profile_image_url,
+            provider=provider,
+            provider_user_id=provider_user_id,
+        )
+        session.add(user)
+        try:
+            await session.commit()
+        except IntegrityError:
+            # A retried first login already created the account.
+            await session.rollback()
+            user = await session.scalar(stmt)
+            if user is None:
+                raise
+        else:
+            await session.refresh(user)
+            return user
 
-    user = User(
-        nickname=nickname or email,
-        email=email,
-        profile_image_url=profile_image_url,
-        provider="google",
-        provider_user_id=provider_user_id,
-    )
-    session.add(user)
+    user.email = email
+    user.profile_image_url = user.profile_image_url or profile_image_url
     await session.commit()
     await session.refresh(user)
     return user

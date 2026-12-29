@@ -653,7 +653,7 @@ export function ProfileScreen() {
               spellCheck={false}
               value={claimToken}
               onChangeText={setClaimToken}
-              placeholder="https://kkumdream.app/d/...?claim=... 또는 토큰"
+              placeholder="공유받은 링크 또는 토큰"
               placeholderTextColor={colors.textMuted}
               style={styles.input}
             />

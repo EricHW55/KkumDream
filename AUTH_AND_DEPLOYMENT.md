@@ -124,7 +124,7 @@ http://10.0.2.2:8000/api/v1
 
 Shared dream cards use this flow:
 
-1. The backend creates a claim token and returns a URL like `https://kkumdream.app/d/<dream_id>?claim=<token>`.
+1. The backend creates a claim token and returns a URL like `https://kkumdream-backend.fly.dev/d/<dream_id>?claim=<token>`.
 2. That URL opens a backend landing page.
 3. The landing page tries to open `kkumdream://d/<dream_id>?claim=<token>`.
 4. If the app is installed, React Navigation opens `ClaimDream` and claims the card automatically after login.
@@ -139,7 +139,7 @@ adb shell am start -W -a android.intent.action.VIEW -d "kkumdream://d/test?claim
 Production backend environment:
 
 ```env
-SHARE_BASE_URL=https://kkumdream.app
+SHARE_BASE_URL=https://kkumdream-backend.fly.dev
 ANDROID_PACKAGE_NAME=com.kkumdreammobile
 ANDROID_PLAY_STORE_URL=https://play.google.com/store/apps/details?id=com.kkumdreammobile
 ANDROID_APP_LINK_SHA256_FINGERPRINTS=["AA:BB:..."]

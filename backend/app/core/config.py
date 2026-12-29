@@ -86,7 +86,7 @@ class Settings(BaseSettings):
     pass_description: str = "프리미엄 카드 디자인을 모두 잠금 해제하고, 마음을 더 예쁘게 전해보세요."
     pass_original_price_label: str = "₩2,900"
 
-    share_base_url: str = "https://kkumdream.app"
+    share_base_url: str = "https://kkumdream-backend.fly.dev"
     share_token_default_expire_days: int = 30
     android_package_name: str = "com.kkumdreammobile"
     android_play_store_url: str = (

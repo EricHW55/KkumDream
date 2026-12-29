@@ -5,9 +5,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Loader2 } from 'lucide-react-native';
 
-import { loginWithGoogleIdToken } from '../api/auth';
 import { claimDream } from '../api/dreams';
-import { getGoogleIdToken } from '../auth/googleSignIn';
+import { useSocialLogin } from '../auth/useSocialLogin';
 import { MoonAvatar } from '../components/MoonAvatar';
 import { PaperTextureOverlay } from '../components/PaperTextureOverlay';
 import type { RootStackParamList } from '../navigation/types';
@@ -23,15 +22,15 @@ export function ClaimDreamScreen({ navigation, route }: Props) {
   const queryClient = useQueryClient();
   const token = useSessionStore(state => state.token);
   const userId = useSessionStore(state => state.userId);
-  const setSession = useSessionStore(state => state.setSession);
   const claimToken = useMemo(
     () => extractClaimToken(route.params),
     [route.params],
   );
   const [statusText, setStatusText] = useState('꿈카드를 확인하는 중이에요.');
-  const [errorText, setErrorText] = useState<string | null>(null);
+  const { login, error: loginError, isSubmitting: isLoggingIn } = useSocialLogin();
+  const [actionError, setErrorText] = useState<string | null>(null);
+  const errorText = loginError ?? actionError;
   const [isClaiming, setIsClaiming] = useState(false);
-  const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [claimedDreamId, setClaimedDreamId] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
@@ -75,22 +74,6 @@ export function ClaimDreamScreen({ navigation, route }: Props) {
     };
     // Only list what should start a new request: state set in here would cancel it.
   }, [attempt, claimToken, navigation, queryClient, token, userId]);
-
-  const login = async () => {
-    setErrorText(null);
-    setIsLoggingIn(true);
-    try {
-      const idToken = await getGoogleIdToken();
-      const session = await loginWithGoogleIdToken(idToken);
-      setSession(session.accessToken, session.user);
-    } catch (error) {
-      setErrorText(
-        error instanceof Error ? error.message : 'Google 로그인에 실패했어요.',
-      );
-    } finally {
-      setIsLoggingIn(false);
-    }
-  };
 
   const goHome = () => {
     if (token) {

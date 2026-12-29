@@ -1,4 +1,7 @@
-import { requestJson, requestVoid } from './httpClient';
+import { requestJson, requestVoid, retryTransient } from './httpClient';
+
+// Covers a server that is still waking up from idle.
+const LOGIN_RETRY_DELAYS_MS = [900, 1800, 3200];
 
 export type AuthUser = {
   id: string;
@@ -16,10 +19,14 @@ export type AuthSession = {
 };
 
 export function loginWithGoogleIdToken(idToken: string) {
-  return requestJson<AuthSession>('/auth/google', {
-    method: 'POST',
-    body: JSON.stringify({ idToken }),
-  });
+  return retryTransient(
+    () =>
+      requestJson<AuthSession>('/auth/google', {
+        method: 'POST',
+        body: JSON.stringify({ idToken }),
+      }),
+    LOGIN_RETRY_DELAYS_MS,
+  );
 }
 
 export function deleteAccount(token: string) {

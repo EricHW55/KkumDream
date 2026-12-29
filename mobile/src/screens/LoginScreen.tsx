@@ -1,45 +1,22 @@
-import { useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 
-import { loginWithGoogleIdToken } from '../api/auth';
-import { getGoogleIdToken } from '../auth/googleSignIn';
+import { useSocialLogin } from '../auth/useSocialLogin';
 import { LoginSky } from '../components/LoginSky';
 import { MoonAvatar } from '../components/MoonAvatar';
 import { PaperTextureOverlay } from '../components/PaperTextureOverlay';
 import { GOOGLE_IOS_CLIENT_ID, GOOGLE_WEB_CLIENT_ID } from '../config/env';
-import { useSessionStore } from '../store/sessionStore';
 import { colors } from '../theme/colors';
 import { interactionStyles } from '../theme/interactions';
 import { handwritingFont, fontFamily } from '../theme/typography';
 
 export function LoginScreen() {
   const insets = useSafeAreaInsets();
-  const setSession = useSessionStore(state => state.setSession);
-  const [error, setError] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const { login, error, isSubmitting } = useSocialLogin();
   const isGoogleConfigured =
     GOOGLE_WEB_CLIENT_ID.length > 0 &&
     (Platform.OS === 'android' || GOOGLE_IOS_CLIENT_ID.length > 0);
-
-  const login = async () => {
-    setError(null);
-    setIsSubmitting(true);
-    try {
-      const idToken = await getGoogleIdToken();
-      const session = await loginWithGoogleIdToken(idToken);
-      setSession(session.accessToken, session.user);
-    } catch (nextError) {
-      setError(
-        nextError instanceof Error
-          ? nextError.message
-          : 'Google 로그인에 실패했어요.',
-      );
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
 
   return (
     <View
