@@ -84,7 +84,8 @@ type Props = NativeStackScreenProps<RootStackParamList, 'GroupRoom'>;
 type Row =
   | TimelineRow
   | { item: { kind: 'pending'; key: string; delivery: Delivery } };
-const INVITE_COLLAPSED_CACHE_PREFIX = 'ui:group-room:invite-collapsed';
+const INVITE_COLLAPSED = 'ui:group-room:invite-collapsed';
+const SHOWS_CARDS = 'ui:group-room:shows-cards';
 
 export function GroupRoomScreen({ navigation, route }: Props) {
   const insets = useSafeAreaInsets();
@@ -106,13 +107,15 @@ export function GroupRoomScreen({ navigation, route }: Props) {
   const [roomError, setRoomError] = useState<string | null>(null);
   const [inviteStatus, setInviteStatus] = useState<string | null>(null);
   const [isInviteCollapsed, setIsInviteCollapsed] = useState(() =>
-    readInviteCollapsedState(route.params.groupId, sessionUserId),
+    readRoomFlag(INVITE_COLLAPSED, route.params.groupId, sessionUserId),
   );
   const [isSavingRoom, setIsSavingRoom] = useState(false);
   const [isLeavingRoom, setIsLeavingRoom] = useState(false);
   const [atBottom, setAtBottom] = useState(true);
-  const [showsCards, setShowsCards] = useState(false);
-  const cardsShown = useSharedValue(0);
+  const [showsCards, setShowsCards] = useState(() =>
+    readRoomFlag(SHOWS_CARDS, route.params.groupId, sessionUserId),
+  );
+  const cardsShown = useSharedValue(showsCards ? 1 : 0);
   const chatFade = useAnimatedStyle(() => ({ opacity: 1 - cardsShown.value }));
   const cardsFade = useAnimatedStyle(() => ({ opacity: cardsShown.value }));
   const [seenKey, setSeenKey] = useState<string>();
@@ -444,13 +447,17 @@ export function GroupRoomScreen({ navigation, route }: Props) {
     const next = !showsCards;
     Keyboard.dismiss();
     setShowsCards(next);
+    writeRoomFlag(SHOWS_CARDS, route.params.groupId, sessionUserId, next);
     cardsShown.value = withTiming(next ? 1 : 0, { duration: SWITCH_MS });
-    // iOS 26 goes back on a swipe from anywhere, which is how the cards are
-    // pulled. The edge swipe stays.
-    navigation.setOptions({
-      fullScreenGestureEnabled: next ? false : undefined,
-    });
   };
+
+  // iOS 26 goes back on a swipe from anywhere, which is how the cards are
+  // pulled. The edge swipe stays.
+  useEffect(() => {
+    navigation.setOptions({
+      fullScreenGestureEnabled: showsCards ? false : undefined,
+    });
+  }, [navigation, showsCards]);
 
   const openSettings = () => {
     setRoomNameDraft(title);
@@ -552,7 +559,8 @@ export function GroupRoomScreen({ navigation, route }: Props) {
 
   const updateInviteCollapsed = (nextValue: boolean) => {
     setIsInviteCollapsed(nextValue);
-    writeInviteCollapsedState(
+    writeRoomFlag(
+      INVITE_COLLAPSED,
       route.params.groupId,
       sessionUserId,
       nextValue,
@@ -1141,22 +1149,22 @@ function Avatar({
   );
 }
 
-function inviteCollapsedCacheKey(roomId: string, userId?: string | null) {
-  return `${INVITE_COLLAPSED_CACHE_PREFIX}:${userId ?? 'local'}:${roomId}`;
+/** How this user left a room, kept on the device for each room. */
+const roomFlagKey = (flag: string, roomId: string, userId?: string | null) =>
+  `${flag}:${userId ?? 'local'}:${roomId}`;
+
+function readRoomFlag(flag: string, roomId: string, userId?: string | null) {
+  return readCache<boolean>(roomFlagKey(flag, roomId, userId)) ?? false;
 }
 
-function readInviteCollapsedState(roomId: string, userId?: string | null) {
-  return readCache<boolean>(inviteCollapsedCacheKey(roomId, userId)) ?? false;
-}
-
-function writeInviteCollapsedState(
+function writeRoomFlag(
+  flag: string,
   roomId: string,
   userId: string | null | undefined,
   value: boolean,
 ) {
-  writeCache(inviteCollapsedCacheKey(roomId, userId), value);
+  writeCache(roomFlagKey(flag, roomId, userId), value);
 }
-
 
 const styles = StyleSheet.create({
   root: {

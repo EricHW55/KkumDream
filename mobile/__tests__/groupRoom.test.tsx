@@ -186,6 +186,27 @@ test('the cards of today take the place of the chat and back', async () => {
   expect(tree.root.findByType(TextInput).props.value).toBe('쓰던 말');
 });
 
+test('each room opens on the view it was left in', async () => {
+  const reopen = async (id: string) => {
+    await act(async () => tree.unmount());
+    await openRoom(id);
+  };
+  const showsCards = () => tree.root.findAllByType(CardDeck).length > 0;
+  await openRoom('g:left-a');
+  expect(showsCards()).toBe(false);
+  await press('오늘의 꿈카드 보기');
+
+  await reopen('g:left-b');
+  expect(showsCards()).toBe(false);
+  await reopen('g:left-a');
+  expect(showsCards()).toBe(true);
+  expect(reads).toBe(0);
+
+  await press('채팅 보기');
+  await reopen('g:left-a');
+  expect(showsCards()).toBe(false);
+});
+
 test('messages behind the cards stay unread until the chat is back', async () => {
   await openRoom('g:unread');
   await act(async () => {
