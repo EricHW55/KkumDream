@@ -16,10 +16,10 @@ import Svg, {
   Path,
 } from 'react-native-svg';
 
-import shadowBeveled from '../assets/shadows/shadow-beveled.png';
-import shadowClassic from '../assets/shadows/shadow-classic.png';
-import shadowTag from '../assets/shadows/shadow-tag.png';
-import shadowTicket from '../assets/shadows/shadow-ticket.png';
+import shadowBeveled from '../assets/shadows/shadow-beveled.webp';
+import shadowClassic from '../assets/shadows/shadow-classic.webp';
+import shadowTag from '../assets/shadows/shadow-tag.webp';
+import shadowTicket from '../assets/shadows/shadow-ticket.webp';
 import agedLetterPaperTexture from '../assets/textures/aged_letter_paper.webp';
 import paperTexture from '../assets/textures/paper_texture.webp';
 import type { DreamCardFrame as DreamCardFrameType } from '../types/dream';

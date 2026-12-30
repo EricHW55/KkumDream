@@ -9,7 +9,7 @@ bundles one bold face baked with the call Android uses, FreeType's
 - `bake_android_bold.py` writes `ios/KkumdreamMobile/Fonts/NanumDaHaengCeBold.ttf`.
 - `handwritingFont(weight)` in `src/theme/typography.ts` uses that face on iOS from
   600 up, and Regular plus `fontWeight` on Android.
-- Keep the file out of `src/assets`: Gradle packs that whole folder into the
+- Keep the file out of `src/assets/fonts`: Gradle packs that folder into the
   Android app, which never uses it.
 
 ```bash

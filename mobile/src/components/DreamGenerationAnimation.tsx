@@ -9,10 +9,10 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import cloudLeftImage from '../assets/illustrations/dream_loading_cloud_left.png';
-import cloudRightImage from '../assets/illustrations/dream_loading_cloud_right.png';
-import moonImage from '../assets/illustrations/dream_loading_moon.png';
-import starImage from '../assets/illustrations/dream_loading_star.png';
+import cloudLeftImage from '../assets/illustrations/dream_loading_cloud_left.webp';
+import cloudRightImage from '../assets/illustrations/dream_loading_cloud_right.webp';
+import moonImage from '../assets/illustrations/dream_loading_moon.webp';
+import starImage from '../assets/illustrations/dream_loading_star.webp';
 import { colors } from '../theme/colors';
 import { handwritingFont } from '../theme/typography';
 

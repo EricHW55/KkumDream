@@ -3,6 +3,13 @@
 backend/
 
 # Local dependencies and build output
+docs/
+raw-assets/
+.agents/
+.claude/
+*.log
+.gradle/
+.cxx/
 node_modules/
 mobile/node_modules/
 mobile/android/app/build/
@@ -23,6 +30,7 @@ __pycache__/
 .env.*
 secrets/
 *.jks
+key.properties
 *.p8
 *.hwp
 .idea/

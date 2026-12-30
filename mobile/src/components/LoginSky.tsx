@@ -17,13 +17,13 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import cloud1 from '../assets/illustrations/cloud_1_transparent.png';
-import cloud2Blur from '../assets/illustrations/cloud_2_transparent_blur.png';
-import cloud3Blur from '../assets/illustrations/cloud_3_transparent_blur.png';
-import cloudLeftBlur from '../assets/illustrations/dream_loading_cloud_left_blur.png';
-import moonImage from '../assets/illustrations/dream_loading_moon.png';
-import starImage from '../assets/illustrations/dream_loading_star.png';
-import starVioletImage from '../assets/illustrations/star_violet.png';
+import cloud1 from '../assets/illustrations/cloud_1_transparent.webp';
+import cloud2Blur from '../assets/illustrations/cloud_2_transparent_blur.webp';
+import cloud3Blur from '../assets/illustrations/cloud_3_transparent_blur.webp';
+import cloudLeftBlur from '../assets/illustrations/dream_loading_cloud_left_blur.webp';
+import moonImage from '../assets/illustrations/dream_loading_moon.webp';
+import starImage from '../assets/illustrations/dream_loading_star.webp';
+import starVioletImage from '../assets/illustrations/star_violet.webp';
 
 // Every cloud / star illustration ships square (1254 x 1254) with transparent
 // padding, so a single aspect of 1 keeps them all from stretching.

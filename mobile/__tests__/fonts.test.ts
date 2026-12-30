@@ -54,7 +54,7 @@ test('every font the iOS app registers is bundled, and nothing else is', () => {
 });
 
 test('faces baked for iOS stay out of the Android app', () => {
-  // Gradle packs all of src/assets.
+  // Gradle packs src/assets/fonts.
   const packed = fs.readdirSync(path.join(mobile, 'src/assets/fonts'));
 
   expect(packed.filter(name => /^NanumDaHaengCe.+\.ttf$/.test(name))).toEqual(

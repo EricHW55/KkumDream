@@ -18,7 +18,7 @@ from fontTools.ttLib.tables._g_l_y_f import Glyph, GlyphCoordinates
 
 MOBILE = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 SRC = os.path.join(MOBILE, "src", "assets", "fonts", "NanumDaHaengCe.ttf")
-# Outside src/assets, because Gradle packs that whole folder into the Android app.
+# Outside src/assets/fonts, because Gradle packs that folder into the Android app.
 OUT = os.path.join(MOBILE, "ios", "KkumdreamMobile", "Fonts", "NanumDaHaengCeBold.ttf")
 NAME = "NanumDaHaengCeBold"
 # Font units (em = 1000), measured against the bold that Android 15 draws.
