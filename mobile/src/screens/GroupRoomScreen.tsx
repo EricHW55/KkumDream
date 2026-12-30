@@ -21,8 +21,10 @@ import {
   Copy,
   GalleryHorizontalEnd,
   MessageCircle,
+  Pencil,
   Settings,
   Share2,
+  Trash2,
   UsersRound,
   X,
 } from 'lucide-react-native';
@@ -32,6 +34,7 @@ import {
   Clipboard,
   FlatList,
   Keyboard,
+  type LayoutRectangle,
   Modal,
   Pressable,
   Share,
@@ -57,6 +60,7 @@ import {
   KeyboardPage,
   useKeyboardShown,
 } from '../components/KeyboardPage';
+import { MessageMenu } from '../components/MessageMenu';
 import { PaperTextureOverlay } from '../components/PaperTextureOverlay';
 import { ProfileAvatar } from '../components/ProfileAvatar';
 import {
@@ -121,6 +125,14 @@ export function GroupRoomScreen({ navigation, route }: Props) {
   const [isSheetOpen, setIsSheetOpen] = useState(false);
   const sheet = sheets[sheets.length - 1];
   const [profileId, setProfileId] = useState('');
+  const pageRef = useRef<View>(null);
+  const [held, setHeld] = useState<{
+    message: Message;
+    bubble: LayoutRectangle;
+    page: { width: number; height: number };
+  } | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
   const [featuredCard, setFeaturedCard] = useState<FeaturedCard | null>(null);
   const [roomNameDraft, setRoomNameDraft] = useState('');
   const [roomError, setRoomError] = useState<string | null>(null);
@@ -200,6 +212,8 @@ export function GroupRoomScreen({ navigation, route }: Props) {
     [chat.outbox, timeline],
   );
   const isDenied = chat.connection === 'denied';
+  // Gone as soon as the message is, wherever it was deleted.
+  const editing = chat.messages.find(message => message.id === editingId);
   const isLoading = areDreamsPending || (!chat.loaded && !isDenied);
   const isLoadingOlder = chat.loadingOlder || isFetchingNextPage;
   const members = useMemo(
@@ -428,6 +442,66 @@ export function GroupRoomScreen({ navigation, route }: Props) {
     setIsSheetOpen(true);
   }, []);
 
+  const openMessageMenu = useCallback(
+    (message: Message, bubble: View) =>
+      pageRef.current?.measureInWindow((left, top, pageWidth, pageHeight) =>
+        bubble.measureInWindow((x, y, width, height) =>
+          setHeld({
+            message,
+            bubble: { x: x - left, y: y - top, width, height },
+            page: { width: pageWidth, height: pageHeight },
+          }),
+        ),
+      ),
+    [],
+  );
+  const closeMessageMenu = useCallback(() => setHeld(null), []);
+
+  const finishEdit = () => {
+    // The box goes away, and its keyboard would stay on Android.
+    Keyboard.dismiss();
+    setEditingId(null);
+  };
+
+  const saveEdit = async (value: string) => {
+    const content = value.trim();
+    if (!editing || content === editing.content) {
+      finishEdit();
+      return;
+    }
+    setIsSavingEdit(true);
+    try {
+      await chat.change(editing.id, content);
+      finishEdit();
+    } catch {
+      Alert.alert('수정하지 못했어요', '연결을 확인하고 다시 시도해 주세요.');
+    } finally {
+      setIsSavingEdit(false);
+    }
+  };
+
+  const askToDelete = (message: Message) =>
+    Alert.alert(
+      '메시지를 삭제할까요?',
+      '모두에게서 사라지고 되돌릴 수 없어요.',
+      [
+        { text: '취소', style: 'cancel' },
+        {
+          text: '삭제',
+          style: 'destructive',
+          onPress: () =>
+            chat
+              .change(message.id)
+              .catch(() =>
+                Alert.alert(
+                  '삭제하지 못했어요',
+                  '연결을 확인하고 다시 시도해 주세요.',
+                ),
+              ),
+        },
+      ],
+    );
+
   const openDreamDetail = useCallback(
     (dream: Dream) => navigation.navigate('DreamDetail', { dream }),
     [navigation],
@@ -470,6 +544,7 @@ export function GroupRoomScreen({ navigation, route }: Props) {
             mine={item.message.senderId === sessionUserId}
             first={first}
             last={last}
+            onMenu={openMessageMenu}
             onProfile={openProfile}
             onReport={reportMessage}
           />
@@ -628,7 +703,11 @@ export function GroupRoomScreen({ navigation, route }: Props) {
 
   return (
     <KeyboardPage>
-    <View style={[styles.root, { paddingTop: Math.max(insets.top + 12, 42) }]}>
+    <View
+      ref={pageRef}
+      collapsable={false}
+      style={[styles.root, { paddingTop: Math.max(insets.top + 12, 42) }]}
+    >
       <PaperTextureOverlay />
       <View style={styles.header}>
         <Pressable
@@ -805,12 +884,26 @@ export function GroupRoomScreen({ navigation, route }: Props) {
               ) : chat.connection === 'connecting' ? (
                 <ConnectingNote />
               ) : null}
-              <Composer
-                submit={content => {
-                  chat.send(content);
-                  scrollToLatest(false);
-                }}
-              />
+              {/* Only hidden, so a half-written message is still there after. */}
+              <View style={editing && styles.hidden}>
+                <Composer
+                  submit={content => {
+                    chat.send(content);
+                    scrollToLatest(false);
+                  }}
+                />
+              </View>
+              {editing ? (
+                <Composer
+                  key={editing.id}
+                  submit={saveEdit}
+                  editing={{
+                    content: editing.content,
+                    saving: isSavingEdit,
+                    onCancel: finishEdit,
+                  }}
+                />
+              ) : null}
             </>
           )}
         </Animated.View>
@@ -870,6 +963,37 @@ export function GroupRoomScreen({ navigation, route }: Props) {
           ) : null}
         </View>
       )}
+
+      {held ? (
+        <MessageMenu
+          key={held.message.id}
+          bubble={held.bubble}
+          page={{
+            ...held.page,
+            top: Math.max(insets.top + 12, 42) + 74,
+            bottom: insets.bottom + 16,
+          }}
+          onClose={closeMessageMenu}
+          actions={[
+            {
+              label: '복사',
+              Icon: Copy,
+              run: () => Clipboard.setString(held.message.content),
+            },
+            {
+              label: '수정',
+              Icon: Pencil,
+              run: () => setEditingId(held.message.id),
+            },
+            {
+              label: '삭제',
+              Icon: Trash2,
+              danger: true,
+              run: () => askToDelete(held.message),
+            },
+          ]}
+        />
+      ) : null}
 
       <Modal
         animationType="fade"
@@ -1657,6 +1781,7 @@ const styles = StyleSheet.create({
   disabledAction: {
     opacity: 0.45,
   },
+  hidden: { display: 'none' },
   primaryActionText: {
     color: '#FFFFFF',
     ...handwritingFont('700'),

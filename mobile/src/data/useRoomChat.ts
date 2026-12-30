@@ -208,6 +208,29 @@ export function useRoomChat(room: string, token: string, visible = true) {
     },
     [path, token],
   );
+  /** Rewrites my message, or deletes it when there is no new content. */
+  const change = useCallback(
+    async (id: string, content?: string) => {
+      const deletes = content === undefined;
+      try {
+        await requestVoid(path + '/' + id, {
+          method: deletes ? 'DELETE' : 'PATCH',
+          token,
+          body: deletes ? undefined : JSON.stringify({ content }),
+          timeoutMs: 15000,
+        });
+        // Shown at once; the reload below brings the server's version.
+        setMessages(old =>
+          deletes
+            ? old.filter(m => m.id !== id)
+            : old.map(m => (m.id === id ? { ...m, content } : m)),
+        );
+      } finally {
+        refresh.current('reset');
+      }
+    },
+    [path, token],
+  );
   return {
     messages,
     connection,
@@ -217,6 +240,7 @@ export function useRoomChat(room: string, token: string, visible = true) {
     loadingOlder,
     outbox,
     send,
+    change,
     setAtBottom,
     refresh,
     discard: (id: string) =>
