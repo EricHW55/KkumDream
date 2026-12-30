@@ -20,12 +20,14 @@ import {
   X,
 } from 'lucide-react-native';
 import { useIsFocused, useNavigation } from '@react-navigation/native';
+import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
+import type { CompositeNavigationProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Animated from 'react-native-reanimated';
 
 import { readCache, writeCache } from '../data/cache';
 import { applyDreamPreviewToCaches } from '../data/dreamRepository';
-import type { RootStackParamList } from '../navigation/types';
+import type { MainTabParamList, RootStackParamList } from '../navigation/types';
 import { useSessionStore } from '../store/sessionStore';
 import { colors } from '../theme/colors';
 import { CARD_COLOR_THEMES, normalizeDreamDesign } from '../theme/dreamDesigns';
@@ -48,7 +50,10 @@ import { HaloShadow } from './HaloShadow';
 import { useCardSlide } from './useCardSlide';
 
 type LibraryMode = 'archive' | 'calendar';
-type Navigation = NativeStackNavigationProp<RootStackParamList>;
+type Navigation = CompositeNavigationProp<
+  BottomTabNavigationProp<MainTabParamList>,
+  NativeStackNavigationProp<RootStackParamList>
+>;
 
 type Props = {
   title: string;
@@ -308,6 +313,21 @@ export function DreamLibraryView({
   useEffect(() => {
     setMode(readLibraryMode(viewModeCacheKey));
   }, [viewModeCacheKey]);
+
+  // Pressing the tab one is already on: cards, calendar, favorites, cards…
+  useEffect(() =>
+    navigation.addListener('tabPress', () => {
+      if (!navigation.isFocused()) {
+        return;
+      }
+      if (mode === 'archive' && !onlyStars) {
+        updateMode('calendar');
+        return;
+      }
+      toggleStars();
+      updateMode('archive');
+    }),
+  );
 
   useEffect(() => {
     if (mode !== 'calendar') {
