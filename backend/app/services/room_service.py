@@ -31,6 +31,7 @@ class DreamRoom:
     latest_dream_id: UUID | None
     today_giver_ids: list[UUID]
     chat_unread: bool = False
+    notifications_enabled: bool = True
 
 
 @dataclass
@@ -173,7 +174,7 @@ async def list_rooms(
     )
     stmt = (
         select(
-            Group, unread,
+            Group, unread, GroupMember.muted,
             stats_subquery.c.last_given_at,
             func.coalesce(stats_subquery.c.dream_count, 0).label("dream_count"),
             func.coalesce(stats_subquery.c.today_dream_count, 0).label(
@@ -217,10 +218,24 @@ async def list_rooms(
             last_given_at=last, dream_count=count, today_dream_count=daily,
             members=members[group.id], member_ids=[m.id for m in members[group.id]],
             latest_dream_id=latest.get(group.id), today_giver_ids=list(today[group.id]),
-            chat_unread=has_unread,
+            chat_unread=has_unread, notifications_enabled=not muted,
         )
-        for group, has_unread, last, count, daily in rows
+        for group, has_unread, muted, last, count, daily in rows
     ]
+
+
+async def set_room_notifications(
+    session: AsyncSession, user_id: UUID, room_id: str, enabled: bool
+) -> None:
+    member = await session.scalar(
+        select(GroupMember).where(
+            GroupMember.group_id == _parse_room_id(room_id), GroupMember.user_id == user_id
+        )
+    )
+    if member is None:
+        raise ForbiddenError("You are not a member of this room")
+    member.muted = not enabled
+    await session.commit()
 
 
 async def list_room_dreams(

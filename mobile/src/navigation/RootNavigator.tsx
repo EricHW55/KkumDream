@@ -238,6 +238,8 @@ function RootStack() {
           <Stack.Screen
             name="GroupRoom"
             component={GroupRoomScreen}
+            // A notification of another room opens it on top of this one.
+            getId={({ params }) => params.groupId}
             options={{ headerShown: false }}
           />
           <Stack.Screen

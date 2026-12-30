@@ -1,10 +1,20 @@
 import { type FeaturedCard, RoomProfile } from '../components/RoomProfile';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  memo,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowDown,
+  Bell,
+  BellOff,
   ChevronDown,
   ChevronLeft,
   ChevronUp,
@@ -22,9 +32,7 @@ import {
   Clipboard,
   FlatList,
   Keyboard,
-  KeyboardAvoidingView,
   Modal,
-  Platform,
   Pressable,
   Share,
   StyleSheet,
@@ -44,7 +52,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { blockUser, reportContent } from '../api/safety';
 import { DreamCard } from '../components/DreamCard';
 import { DREAM_CARD_ASPECT_RATIO } from '../components/DreamCardFrame';
-import { KeyboardPage } from '../components/KeyboardPage';
+import { KeyboardPage, useKeyboardShown } from '../components/KeyboardPage';
 import { PaperTextureOverlay } from '../components/PaperTextureOverlay';
 import { ProfileAvatar } from '../components/ProfileAvatar';
 import {
@@ -60,6 +68,7 @@ import {
   getCachedRooms,
   leaveGroupRoom,
   loadRooms,
+  setGroupRoomNotifications,
   updateGroupRoom,
 } from '../data/dreamRepository';
 import { getDisplayMember } from '../data/members';
@@ -78,12 +87,14 @@ import { handwritingFont, fontFamily } from '../theme/typography';
 import type { Dream } from '../types/dream';
 import type { GroupMember } from '../types/group';
 import { orderByDistance } from '../utils/dreams';
+import { fitText } from '../utils/fitText';
 import { buildInviteMessage } from '../utils/inviteMessage';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'GroupRoom'>;
 type Row =
   | TimelineRow
   | { item: { kind: 'pending'; key: string; delivery: Delivery } };
+type Sheet = 'settings' | 'members' | 'profile';
 const INVITE_COLLAPSED = 'ui:group-room:invite-collapsed';
 const SHOWS_CARDS = 'ui:group-room:shows-cards';
 
@@ -100,10 +111,13 @@ export function GroupRoomScreen({ navigation, route }: Props) {
   const upgradeResumeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
-  const [isSettingsVisible, setIsSettingsVisible] = useState(false);
-  const [profileId, setProfileId] = useState<string | null>(null);
+  // One modal for all of them: iOS cannot open a second one over the first.
+  // The last sheet is the one on screen, and it stays while the modal fades.
+  const [sheets, setSheets] = useState<Sheet[]>([]);
+  const [isSheetOpen, setIsSheetOpen] = useState(false);
+  const sheet = sheets[sheets.length - 1];
+  const [profileId, setProfileId] = useState('');
   const [featuredCard, setFeaturedCard] = useState<FeaturedCard | null>(null);
-  const [isMembersVisible, setIsMembersVisible] = useState(false);
   const [roomNameDraft, setRoomNameDraft] = useState('');
   const [roomError, setRoomError] = useState<string | null>(null);
   const [inviteStatus, setInviteStatus] = useState<string | null>(null);
@@ -112,6 +126,7 @@ export function GroupRoomScreen({ navigation, route }: Props) {
   );
   const [isSavingRoom, setIsSavingRoom] = useState(false);
   const [isLeavingRoom, setIsLeavingRoom] = useState(false);
+  const [isSavingBell, setIsSavingBell] = useState(false);
   const [atBottom, setAtBottom] = useState(true);
   const [showsCards, setShowsCards] = useState(() =>
     readRoomFlag(SHOWS_CARDS, route.params.groupId, sessionUserId),
@@ -144,7 +159,10 @@ export function GroupRoomScreen({ navigation, route }: Props) {
   const chat = useRoomChat(
     route.params.groupId,
     token ?? '',
-    isFocused && atBottom && !profileId && !showsCards,
+    isFocused &&
+      atBottom &&
+      !(isSheetOpen && sheet === 'profile') &&
+      !showsCards,
   );
   const roomDreams = useRoomDreams(
     route.params.groupId,
@@ -194,7 +212,7 @@ export function GroupRoomScreen({ navigation, route }: Props) {
     useCallback(() => {
       refetchRooms({ cancelRefetch: false }).catch(() => undefined);
       // A modal would stay on top of a card opened from a notification.
-      return () => setProfileId(null);
+      return () => setIsSheetOpen(false);
     }, [refetchRooms]),
   );
 
@@ -394,6 +412,18 @@ export function GroupRoomScreen({ navigation, route }: Props) {
   const scrollToLatest = (animated: boolean) =>
     listRef.current?.scrollToOffset({ offset: 0, animated });
 
+  const closeSheets = () => {
+    setFeaturedCard(null);
+    setIsSheetOpen(false);
+  };
+  const closeSheet = () =>
+    sheets.length > 1 ? setSheets(sheets.slice(0, -1)) : closeSheets();
+  const openProfile = useCallback((id: string) => {
+    setProfileId(id);
+    setSheets(['profile']);
+    setIsSheetOpen(true);
+  }, []);
+
   const openDreamDetail = useCallback(
     (dream: Dream) => navigation.navigate('DreamDetail', { dream }),
     [navigation],
@@ -428,7 +458,7 @@ export function GroupRoomScreen({ navigation, route }: Props) {
             isUpgraded={upgradedDreamIds.has(item.dream.id)}
             members={members}
             onPress={openDreamDetail}
-            onProfile={setProfileId}
+            onProfile={openProfile}
           />
         ) : (
           <ChatBubble
@@ -436,7 +466,7 @@ export function GroupRoomScreen({ navigation, route }: Props) {
             mine={item.message.senderId === sessionUserId}
             first={first}
             last={last}
-            onProfile={setProfileId}
+            onProfile={openProfile}
             onReport={reportMessage}
           />
         )}
@@ -464,7 +494,31 @@ export function GroupRoomScreen({ navigation, route }: Props) {
     setRoomNameDraft(title);
     setRoomError(null);
     setInviteStatus(null);
-    setIsSettingsVisible(true);
+    setSheets(['settings']);
+    setIsSheetOpen(true);
+  };
+
+  const hasBell = room?.notificationsEnabled ?? true;
+  const switchBell = async () => {
+    setIsSavingBell(true);
+    try {
+      queryClient.setQueryData(
+        roomsQueryKey,
+        await setGroupRoomNotifications(
+          route.params.groupId,
+          !hasBell,
+          token,
+          sessionUserId,
+        ),
+      );
+    } catch {
+      Alert.alert(
+        '알림을 바꾸지 못했어요',
+        '연결을 확인하고 다시 시도해 주세요.',
+      );
+    } finally {
+      setIsSavingBell(false);
+    }
   };
 
   const saveRoomSettings = async () => {
@@ -490,7 +544,7 @@ export function GroupRoomScreen({ navigation, route }: Props) {
             item.id === updatedRoom.id ? updatedRoom : item,
           ) ?? [updatedRoom],
       );
-      setIsSettingsVisible(false);
+      setIsSheetOpen(false);
     } catch (error) {
       setRoomError(
         error instanceof Error
@@ -518,7 +572,7 @@ export function GroupRoomScreen({ navigation, route }: Props) {
       );
       queryClient.setQueryData(roomsQueryKey, nextRooms);
       queryClient.invalidateQueries({ queryKey: ['rooms', sessionUserId] });
-      setIsSettingsVisible(false);
+      setIsSheetOpen(false);
       navigation.goBack();
     } catch (error) {
       setRoomError(
@@ -585,8 +639,12 @@ export function GroupRoomScreen({ navigation, route }: Props) {
           <ChevronLeft color={colors.textPrimary} size={26} strokeWidth={2.8} />
         </Pressable>
         <View style={styles.titleWrap}>
-          <Text style={styles.title}>{title}</Text>
-          <Text style={styles.subtitle}>{description}</Text>
+          <Text numberOfLines={1} style={styles.title}>
+            {fitText(title)}
+          </Text>
+          <Text numberOfLines={1} style={styles.subtitle}>
+            {fitText(description)}
+          </Text>
         </View>
         <View style={styles.headerActions}>
           <Pressable
@@ -614,21 +672,6 @@ export function GroupRoomScreen({ navigation, route }: Props) {
                 />
               </View>
             )}
-          </Pressable>
-          <Pressable
-            accessibilityLabel="멤버 보기"
-            accessibilityRole="button"
-            onPress={() => setIsMembersVisible(true)}
-            style={({ pressed }) => [
-              styles.headerIconButton,
-              pressed && interactionStyles.pressed,
-            ]}
-          >
-            <UsersRound
-              color={colors.textPrimary}
-              size={21}
-              strokeWidth={2.4}
-            />
           </Pressable>
           <Pressable
             accessibilityLabel="방 설정"
@@ -827,35 +870,106 @@ export function GroupRoomScreen({ navigation, route }: Props) {
       <Modal
         animationType="fade"
         transparent
-        visible={isSettingsVisible}
-        onRequestClose={() => setIsSettingsVisible(false)}
+        statusBarTranslucent
+        navigationBarTranslucent
+        visible={isSheetOpen}
+        onRequestClose={() =>
+          featuredCard ? setFeaturedCard(null) : closeSheet()
+        }
       >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.modalKeyboardAvoider}
-        >
-          <Pressable
-            style={styles.modalBackdrop}
-            onPress={() => setIsSettingsVisible(false)}
+        {sheet === 'profile' ? (
+          <RoomProfile
+            roomId={route.params.groupId}
+            target={profileId}
+            close={closeSheet}
+            card={featuredCard}
+            setCard={setFeaturedCard}
+            openDream={dream => {
+              closeSheets();
+              openDreamDetail(dream);
+            }}
+          />
+        ) : sheet === 'members' ? (
+          <RoomSheet
+            title="멤버"
+            subtitle={`${members.length}명`}
+            onClose={closeSheet}
+            onLeave={closeSheets}
           >
-          <Pressable
-            style={styles.sheet}
-            onPress={event => event.stopPropagation()}
-          >
-            <View style={styles.sheetHeader}>
-              <Text style={styles.sheetTitle}>방 설정</Text>
-              <Pressable
-                accessibilityLabel="닫기"
-                accessibilityRole="button"
-                onPress={() => setIsSettingsVisible(false)}
-                style={({ pressed }) => [
-                  styles.closeButton,
-                  pressed && interactionStyles.pressed,
-                ]}
-              >
-                <X color={colors.textSecondary} size={20} />
-              </Pressable>
+            <View style={styles.memberList}>
+              {members.map(member => (
+                <Pressable
+                  key={member.id}
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setProfileId(member.id);
+                    setSheets([...sheets, 'profile']);
+                  }}
+                  style={styles.memberItem}
+                >
+                  <ProfileAvatar
+                    value={member.profileImageUrl}
+                    name={member.name}
+                    size={42}
+                    fallbackColor={member.avatarColor}
+                  />
+                  <View style={styles.memberText}>
+                    <Text style={styles.memberName}>
+                      {member.id === sessionUserId ? '나' : member.name}
+                    </Text>
+                    <Text style={styles.memberRole}>
+                      {member.role === 'owner' ? '방장' : '멤버'}
+                    </Text>
+                  </View>
+                </Pressable>
+              ))}
             </View>
+          </RoomSheet>
+        ) : (
+          <RoomSheet
+            title="방 설정"
+            onClose={closeSheet}
+            onLeave={closeSheets}
+            actions={
+              <>
+                <Pressable
+                  accessibilityLabel="멤버 보기"
+                  accessibilityRole="button"
+                  hitSlop={4}
+                  onPress={() => setSheets([...sheets, 'members'])}
+                  style={({ pressed }) => [
+                    styles.closeButton,
+                    pressed && interactionStyles.pressed,
+                  ]}
+                >
+                  <UsersRound color={colors.textSecondary} size={19} />
+                </Pressable>
+                <Pressable
+                  accessibilityLabel="이 꿈방 알림"
+                  accessibilityRole="switch"
+                  accessibilityState={{ checked: hasBell, busy: isSavingBell }}
+                  disabled={isSavingBell}
+                  hitSlop={4}
+                  onPress={switchBell}
+                  style={({ pressed }) => [
+                    styles.closeButton,
+                    isSavingBell && styles.disabledAction,
+                    pressed && interactionStyles.pressed,
+                  ]}
+                >
+                  {hasBell ? (
+                    <Bell
+                      color={colors.textSecondary}
+                      fill={colors.textSecondary}
+                      size={19}
+                    />
+                  ) : (
+                    <BellOff color={colors.textSecondary} size={19} />
+                  )}
+                </Pressable>
+              </>
+            }
+          >
             <InviteCodeCard
               inSheet
               inviteCode={room?.inviteCode}
@@ -906,90 +1020,70 @@ export function GroupRoomScreen({ navigation, route }: Props) {
                 {isLeavingRoom ? '나가는 중...' : '꿈방 나가기'}
               </Text>
             </Pressable>
-          </Pressable>
-          </Pressable>
-        </KeyboardAvoidingView>
-      </Modal>
-
-      <Modal
-        animationType="fade"
-        transparent
-        statusBarTranslucent
-        navigationBarTranslucent
-        visible={isMembersVisible || !!profileId}
-        onRequestClose={() =>
-          featuredCard
-            ? setFeaturedCard(null)
-            : profileId
-            ? setProfileId(null)
-            : setIsMembersVisible(false)
-        }
-      >
-        {profileId ? (
-          <RoomProfile
-            roomId={route.params.groupId}
-            target={profileId}
-            close={() => setProfileId(null)}
-            card={featuredCard}
-            setCard={setFeaturedCard}
-            openDream={dream => {
-              setFeaturedCard(null);
-              setProfileId(null);
-              setIsMembersVisible(false);
-              openDreamDetail(dream);
-            }}
-          />
-        ) : (
-        <Pressable
-          style={styles.modalBackdrop}
-          onPress={() => setIsMembersVisible(false)}
-        >
-          <Pressable
-            style={styles.sheet}
-            onPress={event => event.stopPropagation()}
-          >
-            <View style={styles.sheetHeader}>
-              <View>
-                <Text style={styles.sheetTitle}>멤버</Text>
-                <Text style={styles.sheetSubtitle}>{members.length}명</Text>
-              </View>
-              <Pressable
-                accessibilityLabel="닫기"
-                accessibilityRole="button"
-                onPress={() => setIsMembersVisible(false)}
-                style={({ pressed }) => [
-                  styles.closeButton,
-                  pressed && interactionStyles.pressed,
-                ]}
-              >
-                <X color={colors.textSecondary} size={20} />
-              </Pressable>
-            </View>
-            <View style={styles.memberList}>
-              {members.map(member => (
-                <Pressable key={member.id} accessibilityRole="button" onPress={() => setProfileId(member.id)} style={styles.memberItem}>
-                  <ProfileAvatar
-                    value={member.profileImageUrl}
-                    name={member.name}
-                    size={42}
-                    fallbackColor={member.avatarColor}
-                  />
-                  <View style={styles.memberText}>
-                    <Text style={styles.memberName}>
-                      {member.id === sessionUserId ? '나' : member.name}
-                    </Text>
-                    <Text style={styles.memberRole}>
-                      {member.role === 'owner' ? '방장' : '멤버'}
-                    </Text>
-                  </View>
-                </Pressable>
-              ))}
-            </View>
-          </Pressable>
-        </Pressable>
+          </RoomSheet>
         )}
       </Modal>
     </View>
+    </KeyboardPage>
+  );
+}
+
+/** Rises from the bottom edge, clear of the navigation bar and the keyboard. */
+function RoomSheet({
+  actions,
+  children,
+  onClose,
+  onLeave,
+  subtitle,
+  title,
+}: {
+  actions?: ReactNode;
+  children: ReactNode;
+  onClose: () => void;
+  onLeave: () => void;
+  subtitle?: string;
+  title: string;
+}) {
+  const insets = useSafeAreaInsets();
+  const keyboardShown = useKeyboardShown();
+  return (
+    <KeyboardPage style={styles.sheetPage}>
+      <Pressable style={styles.modalBackdrop} onPress={onLeave}>
+        <Pressable
+          style={[
+            styles.sheet,
+            {
+              paddingBottom: keyboardShown
+                ? 22
+                : Math.max(insets.bottom + 14, 34),
+            },
+          ]}
+          onPress={event => event.stopPropagation()}
+        >
+          <View style={styles.sheetHeader}>
+            <View style={styles.sheetHeading}>
+              <Text style={styles.sheetTitle}>{title}</Text>
+              {subtitle ? (
+                <Text style={styles.sheetSubtitle}>{subtitle}</Text>
+              ) : null}
+            </View>
+            {actions}
+            <Pressable
+              accessibilityLabel="닫기"
+              accessibilityRole="button"
+              hitSlop={4}
+              onPress={onClose}
+              style={({ pressed }) => [
+                styles.closeButton,
+                pressed && interactionStyles.pressed,
+              ]}
+            >
+              <X color={colors.textSecondary} size={20} />
+            </Pressable>
+          </View>
+          {children}
+        </Pressable>
+      </Pressable>
     </KeyboardPage>
   );
 }
@@ -1493,22 +1587,20 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
     backgroundColor: 'rgba(40, 35, 63, 0.28)',
   },
-  modalKeyboardAvoider: {
-    flex: 1,
-  },
+  sheetPage: { backgroundColor: 'transparent' },
   sheet: {
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     padding: 22,
-    paddingBottom: 34,
     gap: 14,
     backgroundColor: colors.cardBase,
   },
   sheetHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: 10,
   },
+  sheetHeading: { flex: 1 },
   sheetTitle: {
     color: colors.textPrimary,
     ...handwritingFont('700'),

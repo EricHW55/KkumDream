@@ -60,3 +60,20 @@ test('signed-out card links still open without home', async () => {
   expect(routeNames()).toEqual(['ClaimDream']);
   await close();
 });
+
+test('a notification of another room opens on top, of the same one does not', async () => {
+  const close = await openFromColdStart('kkumdream://', true);
+  const open = (groupId: string) =>
+    act(async () =>
+      rootNavigationRef.navigate('GroupRoom', { groupId, groupName: '방' }),
+    );
+  await open('g:a');
+  await open('g:a');
+  expect(routeNames()).toEqual(['MainTabs', 'GroupRoom']);
+  await open('g:b');
+  expect(routeNames()).toEqual(['MainTabs', 'GroupRoom', 'GroupRoom']);
+  expect(rootNavigationRef.getCurrentRoute()?.params).toMatchObject({
+    groupId: 'g:b',
+  });
+  await close();
+});

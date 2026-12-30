@@ -76,6 +76,7 @@ const PUSH_NOTIFICATION_ITEMS: {
   { type: 'dream_comment', label: '꿈에 대한 반응이 도착했을 때' },
   { type: 'owner_comment', label: '꿈 주인이 마음을 남겼을 때' },
   { type: 'dream_claimed', label: '전하는 꿈을 상대가 받았을 때' },
+  { type: 'room_chat', label: '꿈방에 새 메시지가 왔을 때' },
   {
     type: 'morning_dream_card',
     label: '아침에 꿈을 기록할 때',

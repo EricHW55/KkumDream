@@ -19,6 +19,10 @@ class RoomUpdate(ApiModel):
     name: str = Field(min_length=1, max_length=50)
 
 
+class RoomNotifications(ApiModel):
+    enabled: bool
+
+
 class RoomMemberOut(ApiModel):
     id: UUID
     nickname: str
@@ -32,6 +36,7 @@ class DreamRoomOut(ApiModel):
     invite_code: str
     last_given_at: datetime | None
     chat_unread: bool = False
+    notifications_enabled: bool = True
     dream_count: int
     today_dream_count: int = 0
     member_ids: list[UUID]

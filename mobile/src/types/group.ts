@@ -14,6 +14,8 @@ export interface GroupRoom {
   lastActivityLabel: string;
   todayDreamCount: number;
   unreadCount: number;
+  /** Missing in rooms cached by an older version: on. */
+  notificationsEnabled?: boolean;
   memberIds: string[];
   members: GroupMember[];
   latestDreamId: string | null;

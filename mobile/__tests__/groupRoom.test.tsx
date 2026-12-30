@@ -5,12 +5,13 @@ import {
   NavigationContainer,
 } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { FlatList, Text, TextInput } from 'react-native';
+import { Alert, FlatList, StyleSheet, Text, TextInput } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { dreamFixture } from '../__fixtures__/dream';
 import { CardDeck } from '../src/components/CardDeck';
+import { Composer } from '../src/components/RoomChat';
 import { RoomProfile } from '../src/components/RoomProfile';
 import * as chatData from '../src/data/chat';
 import type { TimelineRow } from '../src/data/timeline';
@@ -33,6 +34,18 @@ const message = (seq: number, minute: number, senderId = 'friend') => ({
   content: '말 ' + seq,
 });
 
+const room = {
+  roomId: 'g:bell',
+  title: '아주 길어서 한 줄에 다 들어가지 않는 꿈방 이름',
+  inviteCode: 'DREAM-ABC123',
+  memberIds: ['me', 'friend'],
+  members: [
+    { id: 'me', nickname: '나나', profileImageUrl: null, role: 'owner' },
+    { id: 'friend', nickname: '지우', profileImageUrl: null, role: 'member' },
+  ],
+  notificationsEnabled: true,
+};
+
 const Stack = createNativeStackNavigator();
 const Detail = () => <Text>detail screen</Text>;
 const navigation = createNavigationContainerRef<{ DreamDetail: undefined }>();
@@ -45,6 +58,8 @@ let chatStatus: number;
 let reads: number;
 let announce: Parameters<typeof chatData.watchChat>[2];
 let cardTime: string;
+let bells: { url: string; enabled: boolean }[];
+let bellStatus: number;
 
 async function openRoom(id: string) {
   await act(async () => {
@@ -90,6 +105,8 @@ beforeEach(() => {
   chatStatus = 200;
   reads = 0;
   cardTime = at(20);
+  bells = [];
+  bellStatus = 204;
   messages = [message(2, 30), message(1, 10)];
   client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: Infinity } },
@@ -127,6 +144,13 @@ beforeEach(() => {
           nextCursor: null,
         }),
       );
+    }
+    if (url.endsWith('/notifications')) {
+      bells.push({ url, ...JSON.parse(String(init?.body)) });
+      return new Response(null, { status: bellStatus });
+    }
+    if (url.endsWith('/rooms')) {
+      return new Response(JSON.stringify([room]));
     }
     if (url.includes('/profiles/')) {
       const profile = { nickname: '지우', profileImageUrl: null, bio: '' };
@@ -242,4 +266,77 @@ test('without access there is nothing to type into', async () => {
   chatStatus = 403;
   await openRoom('g:denied');
   expect(tree.root.findAllByType(TextInput)).toHaveLength(0);
+});
+
+const labels = () =>
+  tree.root
+    .findAll(node => typeof node.props.onPress === 'function')
+    .map(node => node.props.accessibilityLabel);
+const texts = () =>
+  tree.root
+    .findAllByType(Text)
+    .map(node => [node.props.children].flat().join('').trim());
+
+test('a long room name stays on one line, and members are in the settings', async () => {
+  await openRoom('g:bell');
+  const name = tree.root
+    .findAllByType(Text)
+    .find(node => String(node.props.children).startsWith(room.title))!;
+  expect(name.props.numberOfLines).toBe(1);
+  expect(labels()).not.toContain('멤버 보기');
+
+  await press('방 설정');
+  await press('멤버 보기');
+  expect(texts()).toEqual(expect.arrayContaining(['멤버', '2명', '지우']));
+  // One step back, not out of the settings.
+  await press('닫기');
+  expect(texts()).toContain('꿈방 나가기');
+  await press('닫기');
+  expect(texts()).not.toContain('꿈방 나가기');
+});
+
+test('the bell turns the notifications of this room off and on', async () => {
+  const bell = () =>
+    tree.root.findAll(
+      node =>
+        node.props.accessibilityLabel === '이 꿈방 알림' &&
+        typeof node.props.onPress === 'function',
+    )[0].props.accessibilityState.checked;
+  await openRoom('g:bell');
+  await press('방 설정');
+  expect(bell()).toBe(true);
+  await press('이 꿈방 알림');
+  expect(bell()).toBe(false);
+  await press('이 꿈방 알림');
+  expect(bell()).toBe(true);
+  expect(bells.map(({ enabled }) => enabled)).toEqual([false, true]);
+  expect(bells[0].url).toContain('/rooms/g%3Abell/notifications');
+
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+  bellStatus = 500;
+  await press('이 꿈방 알림');
+  expect(bell()).toBe(true);
+  expect(alert).toHaveBeenCalled();
+});
+
+test.each([
+  ['buttons', 48, 58],
+  ['a gesture bar', 24, 34],
+  ['nothing', 0, 16],
+])('the message box keeps clear of %s below it', async (_, bottom, space) => {
+  await act(async () => {
+    tree = create(
+      <SafeAreaProvider
+        initialMetrics={{ ...metrics, insets: { ...metrics.insets, bottom } }}
+      >
+        <Composer submit={() => undefined} />
+      </SafeAreaProvider>,
+    );
+  });
+  const box = tree.root.findByType(TextInput).parent!.parent!;
+  const spaces = [];
+  for (let node = box; node; node = node.parent!) {
+    spaces.push(StyleSheet.flatten(node.props.style)?.paddingBottom);
+  }
+  expect(spaces).toContain(space);
 });

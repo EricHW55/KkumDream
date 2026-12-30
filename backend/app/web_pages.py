@@ -1680,7 +1680,7 @@ def build_privacy_policy_html(app_name: str, support_email: str) -> str:
         <li>
           <strong>Google LLC</strong> (미국 등 Google이 시설을 운영하는 국가 ·
           <a href="https://firebase.google.com/support/troubleshooter/contact">Firebase 문의</a>)<br />
-          이전 항목: 기기 토큰, 꿈카드 제목이 포함된 알림 내용<br />
+          이전 항목: 기기 토큰, 꿈카드 제목이나 꿈방 이름이 포함된 알림 내용<br />
           목적: 푸시 알림 발송<br />
           보유 기간: 기기 식별 정보는 삭제를 요청한 뒤 180일 이내 삭제
         </li>

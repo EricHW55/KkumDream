@@ -157,7 +157,8 @@ export function Composer({ submit }: { submit: (value: string) => void }) {
         styles.composer,
         keyboardShown
           ? styles.overKeyboard
-          : { paddingBottom: Math.max(insets.bottom, 10) },
+          : // Clear of the navigation bar, or of the edge where there is none.
+            { paddingBottom: insets.bottom ? insets.bottom + 10 : 16 },
       ]}
     >
       <TextInput
