@@ -9,7 +9,7 @@ import { colors } from '../theme/colors';
 import { interactionStyles } from '../theme/interactions';
 import { handwritingFont } from '../theme/typography';
 import { fitText } from '../utils/fitText';
-import { useKeyboardShown } from './KeyboardPage';
+import { followsKeyboard, useKeyboardShown } from './KeyboardPage';
 import { ProfileAvatar } from './ProfileAvatar';
 
 const AVATAR_SIZE = 42;
@@ -155,7 +155,7 @@ export function Composer({ submit }: { submit: (value: string) => void }) {
     <View
       style={[
         styles.composer,
-        keyboardShown
+        keyboardShown && !followsKeyboard
           ? styles.overKeyboard
           : // Clear of the navigation bar, or of the edge where there is none.
             { paddingBottom: insets.bottom ? insets.bottom + 10 : 16 },

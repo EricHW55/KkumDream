@@ -52,7 +52,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { blockUser, reportContent } from '../api/safety';
 import { DreamCard } from '../components/DreamCard';
 import { DREAM_CARD_ASPECT_RATIO } from '../components/DreamCardFrame';
-import { KeyboardPage, useKeyboardShown } from '../components/KeyboardPage';
+import {
+  AvoidingPage,
+  KeyboardPage,
+  useKeyboardShown,
+} from '../components/KeyboardPage';
 import { PaperTextureOverlay } from '../components/PaperTextureOverlay';
 import { ProfileAvatar } from '../components/ProfileAvatar';
 import {
@@ -1028,6 +1032,9 @@ export function GroupRoomScreen({ navigation, route }: Props) {
   );
 }
 
+/** The sheet's own color goes on behind the keyboard, hiding the page there. */
+const BELOW_SHEET = 400;
+
 /** Rises from the bottom edge, clear of the navigation bar and the keyboard. */
 function RoomSheet({
   actions,
@@ -1047,15 +1054,15 @@ function RoomSheet({
   const insets = useSafeAreaInsets();
   const keyboardShown = useKeyboardShown();
   return (
-    <KeyboardPage style={styles.sheetPage}>
+    <AvoidingPage style={styles.sheetPage}>
       <Pressable style={styles.modalBackdrop} onPress={onLeave}>
         <Pressable
           style={[
             styles.sheet,
             {
-              paddingBottom: keyboardShown
-                ? 22
-                : Math.max(insets.bottom + 14, 34),
+              paddingBottom:
+                BELOW_SHEET +
+                (keyboardShown ? 22 : Math.max(insets.bottom + 14, 34)),
             },
           ]}
           onPress={event => event.stopPropagation()}
@@ -1084,7 +1091,7 @@ function RoomSheet({
           {children}
         </Pressable>
       </Pressable>
-    </KeyboardPage>
+    </AvoidingPage>
   );
 }
 
@@ -1589,6 +1596,7 @@ const styles = StyleSheet.create({
   },
   sheetPage: { backgroundColor: 'transparent' },
   sheet: {
+    marginBottom: -BELOW_SHEET,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     padding: 22,
