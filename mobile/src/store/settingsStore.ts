@@ -14,6 +14,7 @@ export type PushNotificationType =
   | 'dream_comment'
   | 'owner_comment'
   | 'dream_claimed'
+  | 'room_chat'
   | 'morning_dream_card';
 
 export type PushPreferences = Record<PushNotificationType, boolean>;
@@ -37,6 +38,7 @@ const DEFAULT_PUSH_PREFERENCES: PushPreferences = {
   dream_comment: true,
   owner_comment: true,
   dream_claimed: true,
+  room_chat: true,
   morning_dream_card: true,
 };
 
@@ -46,11 +48,15 @@ function readPushPreferences(): PushPreferences {
     return { ...DEFAULT_PUSH_PREFERENCES };
   }
   // Merge with defaults so newly added notification kinds get explicit values.
+  // Someone who turned every kind off does not want the new ones either.
+  const wantsNone = !Object.values(stored).some(Boolean);
   const merged = { ...DEFAULT_PUSH_PREFERENCES };
   (Object.keys(DEFAULT_PUSH_PREFERENCES) as PushNotificationType[]).forEach(
     type => {
       if (typeof stored[type] === 'boolean') {
         merged[type] = stored[type] as boolean;
+      } else if (wantsNone) {
+        merged[type] = false;
       }
     },
   );

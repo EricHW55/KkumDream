@@ -4,7 +4,15 @@ from typing import Annotated
 from uuid import UUID
 
 import asyncpg
-from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    HTTPException,
+    Query,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import StringConstraints, field_validator
 from sqlalchemy import func, select
@@ -20,6 +28,7 @@ from app.models.group import Group, GroupMember
 from app.models.user import User
 from app.schemas.base import ApiModel
 from app.services.chat_events import events
+from app.services.push_service import send_room_chat_push
 from app.services.room_service import _parse_room_id, _require_group_member
 
 router = APIRouter()
@@ -90,8 +99,15 @@ async def history(
     return [output(m, u, uid) for m, u in await session.execute(stmt.limit(limit))]
 
 
+async def notify_room(room: UUID, sender: UUID) -> None:
+    async with AsyncSessionLocal() as db:
+        await send_room_chat_push(db, room, sender)
+
+
 @router.post("/{room_id}/chat")
-async def send(room_id: str, payload: SendMessage, session: DB, uid: Actor) -> Message:
+async def send(
+    room_id: str, payload: SendMessage, session: DB, uid: Actor, tasks: BackgroundTasks
+) -> Message:
     room = _parse_room_id(room_id)
     # Serialize per sender for rate limits and per room for commit-ordered cursors.
     # key_share keeps foreign-key checks (e.g. an ownership transfer) from blocking on us.
@@ -136,6 +152,8 @@ async def send(room_id: str, payload: SendMessage, session: DB, uid: Actor) -> M
     )
     session.add(message)
     await session.commit()
+    # After the answer: the sender does not wait for the notification service.
+    tasks.add_task(notify_room, room, uid)
     return output(message, user, uid)
 
 

@@ -126,11 +126,6 @@ export function ClaimDreamScreen({ navigation, route }: Props) {
 
         {!token && claimToken ? (
           <>
-            <AppleLoginButton
-              disabled={isLoggingIn}
-              height={56}
-              onPress={loginWithApple}
-            />
             <Pressable
               accessibilityRole="button"
               disabled={isLoggingIn}
@@ -145,6 +140,11 @@ export function ClaimDreamScreen({ navigation, route }: Props) {
                 {isLoggingIn ? '로그인 중...' : 'Google로 로그인하고 받기'}
               </Text>
             </Pressable>
+            <AppleLoginButton
+              disabled={isLoggingIn}
+              height={56}
+              onPress={loginWithApple}
+            />
             <LoginAgreement />
           </>
         ) : null}

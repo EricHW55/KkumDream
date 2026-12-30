@@ -200,6 +200,15 @@ async function openNotificationTarget(
   token: string,
 ) {
   const route = String(message.data?.route ?? '');
+  const groupId = String(message.data?.roomId ?? '');
+  if (route === 'GroupRoom' && groupId) {
+    const groupName = String(message.data?.roomName ?? '');
+    navigateWhenReady(() => {
+      rootNavigationRef.navigate('GroupRoom', { groupId, groupName });
+    });
+    return;
+  }
+
   const dreamId = String(message.data?.dreamId ?? '');
   if (route !== 'DreamDetail' || !dreamId) {
     return;

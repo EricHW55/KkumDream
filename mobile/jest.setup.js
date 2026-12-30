@@ -37,11 +37,7 @@ jest.mock('@react-native-google-signin/google-signin', () => ({
 }));
 
 jest.mock('@invertase/react-native-apple-authentication', () => {
-  const AppleButton = () => null;
-  AppleButton.Style = { WHITE_OUTLINE: 'WhiteOutline' };
-  AppleButton.Type = { CONTINUE: 'Continue' };
   return {
-    AppleButton,
     appleAuth: {
       isSupported: true,
       Error: { CANCELED: '1001' },

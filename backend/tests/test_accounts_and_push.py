@@ -100,7 +100,7 @@ async def test_push_disables_only_unregistered_devices(monkeypatch):
     )
     session = AsyncMock()
     session.scalars.return_value = Mock(all=lambda: ["ok", "gone", "flaky"])
-    await push_service.send_dream_given_push(session, uuid4(), "dream", "title")
+    await push_service.send_dream_given_push(session, uuid4(), str(uuid4()), "title")
     statement = session.execute.await_args.args[0]
     assert ["gone"] in statement.compile().params.values()
     session.commit.assert_awaited_once()

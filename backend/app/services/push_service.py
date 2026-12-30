@@ -7,10 +7,13 @@ from uuid import UUID
 
 import firebase_admin
 from firebase_admin import credentials, messaging
-from sqlalchemy import or_, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.models.dream import DreamGroup
+from app.models.group import Group, GroupMember
+from app.models.safety import UserBlock
 from app.models.user import DeviceToken
 
 logger = logging.getLogger(__name__)
@@ -19,6 +22,8 @@ AndroidPriority = Literal["high", "normal"]
 
 DREAM_IMPORTANT_CHANNEL_ID = "dream_important"
 DREAM_ACTIVITY_CHANNEL_ID = "dream_activity"
+# What friends do in a room, which its members can mute.
+ROOM_TYPES = {"dream_given", "owner_comment", "dream_comment"}
 
 
 def initialize_firebase() -> bool:
@@ -126,6 +131,53 @@ async def send_dream_ready_push(
     )
 
 
+async def send_room_chat_push(session: AsyncSession, group_id: UUID, sender_id: UUID) -> None:
+    """Tell the others in a room about a message, without what it says."""
+    blockers = select(UserBlock.blocker_id).where(UserBlock.blocked_user_id == sender_id)
+    stmt = (
+        select(DeviceToken.token)
+        .join(GroupMember, GroupMember.user_id == DeviceToken.user_id)
+        .where(
+            GroupMember.group_id == group_id,
+            GroupMember.muted.is_(False),
+            GroupMember.user_id != sender_id,
+            GroupMember.user_id.not_in(blockers),
+            DeviceToken.enabled.is_(True),
+            # Not NULL, unlike the other types: apps that old have no chat to open.
+            DeviceToken.notification_types.contains(["room_chat"]),
+        )
+    )
+    tokens = list((await session.scalars(stmt)).all())
+    if not tokens:
+        return
+    name = await session.scalar(select(Group.name).where(Group.id == group_id))
+    # Hand the connection back while the notification service answers.
+    await session.commit()
+    room_id = f"g:{group_id}"
+    await _deliver(
+        session,
+        tokens,
+        title=name or "꿈방",
+        body="새 메시지가 도착했어요.",
+        data={"roomId": room_id, "roomName": name or "꿈방", "route": "GroupRoom"},
+        notification_type="room_chat",
+        channel_id=DREAM_ACTIVITY_CHANNEL_ID,
+        priority="high",
+        replaces=room_id,
+    )
+
+
+def _muted_everywhere(dream_id: UUID):
+    """Who muted every room of theirs that this card is in."""
+    return (
+        select(GroupMember.user_id)
+        .join(DreamGroup, DreamGroup.group_id == GroupMember.group_id)
+        .where(DreamGroup.dream_id == dream_id)
+        .group_by(GroupMember.user_id)
+        .having(func.bool_and(GroupMember.muted))
+    )
+
+
 async def _send_user_pushes(
     session: AsyncSession,
     recipient_ids: Sequence[UUID],
@@ -140,20 +192,41 @@ async def _send_user_pushes(
     if not unique_recipient_ids:
         return
 
-    tokens = list(
-        (
-            await session.scalars(
-                select(DeviceToken.token).where(
-                    DeviceToken.user_id.in_(unique_recipient_ids),
-                    DeviceToken.enabled.is_(True),
-                    or_(
-                        DeviceToken.notification_types.is_(None),
-                        DeviceToken.notification_types.contains([notification_type]),
-                    ),
-                )
-            )
-        ).all()
+    stmt = select(DeviceToken.token).where(
+        DeviceToken.user_id.in_(unique_recipient_ids),
+        DeviceToken.enabled.is_(True),
+        or_(
+            DeviceToken.notification_types.is_(None),
+            DeviceToken.notification_types.contains([notification_type]),
+        ),
     )
+    if notification_type in ROOM_TYPES:
+        stmt = stmt.where(DeviceToken.user_id.not_in(_muted_everywhere(UUID(dream_id))))
+    tokens = list((await session.scalars(stmt)).all())
+    await _deliver(
+        session,
+        tokens,
+        title=title,
+        body=body,
+        data={"dreamId": dream_id, "route": "DreamDetail"},
+        notification_type=notification_type,
+        channel_id=channel_id,
+        priority=priority,
+    )
+
+
+async def _deliver(
+    session: AsyncSession,
+    tokens: list[str],
+    title: str,
+    body: str,
+    data: dict[str, str],
+    notification_type: str,
+    channel_id: str,
+    priority: AndroidPriority,
+    replaces: str | None = None,
+) -> None:
+    """`replaces`: a newer notification with the same value takes the place of the older one."""
     if not tokens or not initialize_firebase():
         return
 
@@ -161,16 +234,14 @@ async def _send_user_pushes(
         messaging.Message(
             token=token,
             notification=messaging.Notification(title=title, body=body),
-            data={
-                "dreamId": dream_id,
-                "route": "DreamDetail",
-                "notificationType": notification_type,
-                "channelId": channel_id,
-            },
+            data={**data, "notificationType": notification_type, "channelId": channel_id},
             android=messaging.AndroidConfig(
                 priority=priority,
-                notification=messaging.AndroidNotification(channel_id=channel_id),
+                notification=messaging.AndroidNotification(channel_id=channel_id, tag=replaces),
             ),
+            apns=messaging.APNSConfig(headers={"apns-collapse-id": replaces})
+            if replaces
+            else None,
         )
         for token in tokens
     ]

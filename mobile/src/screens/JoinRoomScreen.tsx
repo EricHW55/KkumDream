@@ -139,11 +139,6 @@ export function JoinRoomScreen({ navigation, route }: Props) {
 
         {!token && inviteCode ? (
           <>
-            <AppleLoginButton
-              disabled={isLoggingIn}
-              height={56}
-              onPress={loginWithApple}
-            />
             <Pressable
               accessibilityRole="button"
               disabled={isLoggingIn}
@@ -158,6 +153,11 @@ export function JoinRoomScreen({ navigation, route }: Props) {
                 {isLoggingIn ? '로그인 중...' : 'Google로 로그인하고 참가'}
               </Text>
             </Pressable>
+            <AppleLoginButton
+              disabled={isLoggingIn}
+              height={56}
+              onPress={loginWithApple}
+            />
             <LoginAgreement />
           </>
         ) : null}

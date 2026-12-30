@@ -3,7 +3,9 @@ import {
   Keyboard,
   KeyboardAvoidingView,
   Platform,
+  type StyleProp,
   StyleSheet,
+  type ViewStyle,
 } from 'react-native';
 import { colors } from '../theme/colors';
 
@@ -34,13 +36,19 @@ export function useKeyboardShown() {
  * navigation-bar gap, so avoidance is only on while the keyboard is showing.
  * Put safe-area padding on the child: this view overrides its own.
  */
-export function KeyboardPage({ children }: { children: ReactNode }) {
+export function KeyboardPage({
+  children,
+  style,
+}: {
+  children: ReactNode;
+  style?: StyleProp<ViewStyle>;
+}) {
   const shown = useKeyboardShown();
   return (
     <KeyboardAvoidingView
       behavior="padding"
       enabled={Platform.OS === 'ios' || shown}
-      style={styles.page}
+      style={[styles.page, style]}
     >
       {children}
     </KeyboardAvoidingView>

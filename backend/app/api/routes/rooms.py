@@ -4,7 +4,14 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import current_user_id, db_session
-from app.schemas.room import DreamRoomOut, RoomCreate, RoomDreamPageOut, RoomJoin, RoomUpdate
+from app.schemas.room import (
+    DreamRoomOut,
+    RoomCreate,
+    RoomDreamPageOut,
+    RoomJoin,
+    RoomNotifications,
+    RoomUpdate,
+)
 from app.services.dream_service import to_dream_out
 from app.services.room_service import (
     create_room,
@@ -12,6 +19,7 @@ from app.services.room_service import (
     leave_room,
     list_room_dreams,
     list_rooms,
+    set_room_notifications,
     update_room,
 )
 
@@ -66,6 +74,16 @@ async def leave(
 ) -> dict[str, bool]:
     await leave_room(session, user_id, room_id)
     return {"ok": True}
+
+
+@router.put("/{room_id}/notifications", status_code=204)
+async def notifications(
+    room_id: str,
+    payload: RoomNotifications,
+    user_id: UUID = Depends(current_user_id),
+    session: AsyncSession = Depends(db_session),
+) -> None:
+    await set_room_notifications(session, user_id, room_id, payload.enabled)
 
 
 @router.get("/{room_id}/dreams", response_model=RoomDreamPageOut)

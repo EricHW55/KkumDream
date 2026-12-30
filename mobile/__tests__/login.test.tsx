@@ -2,13 +2,11 @@ import React from 'react';
 import { Linking, Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import {
-  AppleButton,
-  appleAuth,
-} from '@invertase/react-native-apple-authentication';
+import { appleAuth } from '@invertase/react-native-apple-authentication';
 import { GoogleSignin } from '@react-native-google-signin/google-signin';
 
 import { PRIVACY_POLICY_URL, TERMS_OF_SERVICE_URL } from '../src/config/env';
+import { AppleLoginButton } from '../src/components/AppleLoginButton';
 import { ClaimDreamScreen } from '../src/screens/ClaimDreamScreen';
 import { JoinRoomScreen } from '../src/screens/JoinRoomScreen';
 import { LoginScreen } from '../src/screens/LoginScreen';
@@ -66,9 +64,12 @@ async function pressGoogle() {
   });
 }
 
+const appleButtons = () =>
+  tree.root.findAllByType(AppleLoginButton).filter(node => node.children.length);
+
 async function pressApple() {
   await act(async () => {
-    tree.root.findByType(AppleButton).props.onPress();
+    appleButtons()[0].props.onPress();
     await jest.advanceTimersByTimeAsync(20000);
   });
 }
@@ -153,7 +154,13 @@ test.each([
     tree.update(<QueryClientProvider client={client}>{screen}</QueryClientProvider>);
   });
 
-  expect(tree.root.findAllByType(AppleButton)).toHaveLength(1);
+  expect(appleButtons()).toHaveLength(1);
+  // Google first, Apple right below it.
+  const labels = tree.root
+    .findAllByType(Text)
+    .map(node => String(node.props.children))
+    .filter(label => /^(Google|Apple)로/.test(label));
+  expect(labels.map(label => label.slice(0, 5))).toEqual(['Googl', 'Apple']);
   expect(texts()).toContain('계속하면 아래 약관에 동의하게 돼요');
   tree.root
     .findAll(

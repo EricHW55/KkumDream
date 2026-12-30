@@ -5,6 +5,7 @@ import {
   fetchRooms,
   joinRoom,
   leaveRoom,
+  setRoomNotifications,
   updateRoom,
   type ApiRoomDreamPage,
   type ApiDreamRoom,
@@ -72,6 +73,20 @@ export async function updateGroupRoom(
   const rooms = [room, ...getCachedRooms(userId).filter(item => item.id !== room.id)];
   writeCache(CACHE_KEYS.rooms(userId), rooms);
   return room;
+}
+
+export async function setGroupRoomNotifications(
+  roomId: string,
+  enabled: boolean,
+  token?: string | null,
+  userId?: string | null,
+) {
+  await setRoomNotifications(roomId, enabled, token);
+  const rooms = getCachedRooms(userId).map(item =>
+    item.id === roomId ? { ...item, notificationsEnabled: enabled } : item,
+  );
+  writeCache(CACHE_KEYS.rooms(userId), rooms);
+  return rooms;
 }
 
 export async function leaveGroupRoom(
@@ -244,6 +259,7 @@ function toGroupRoom(room: ApiDreamRoom): GroupRoom {
     lastActivityLabel: room.lastGivenAt ? formatActivityLabel(room.lastGivenAt) : '',
     todayDreamCount: room.todayDreamCount ?? 0,
     unreadCount: room.chatUnread ? 1 : 0,
+    notificationsEnabled: room.notificationsEnabled ?? true,
     memberIds: room.memberIds,
     members,
     latestDreamId: room.latestDreamId ?? null,

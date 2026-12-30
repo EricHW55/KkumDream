@@ -3,6 +3,7 @@ import ReactTestRenderer from 'react-test-renderer';
 
 import App from '../App';
 import { registerDeviceToken, unregisterDeviceToken } from '../src/api/devices';
+import { writeCache } from '../src/data/cache';
 import { useSessionStore } from '../src/store/sessionStore';
 import {
   useSettingsStore,
@@ -38,6 +39,7 @@ const ALL = [
   'dream_comment',
   'owner_comment',
   'dream_claimed',
+  'room_chat',
 ];
 
 const flush = () =>
@@ -51,6 +53,15 @@ const toggle = async (type: string, enabled: boolean) => {
       .setPushPreference(type as PushNotificationType, enabled),
   );
   await flush();
+};
+/** The saved choice as the next start of the app reads it. */
+const restarted = (saved: object) => {
+  writeCache('ui:settings:push-preferences', saved);
+  let enabled: string[] = [];
+  jest.isolateModules(() => {
+    enabled = require('../src/store/settingsStore').getEnabledServerPushTypes();
+  });
+  return enabled;
 };
 const lastTypes = () => register.mock.lastCall?.[0].notificationTypes;
 
@@ -108,4 +119,18 @@ test('a slow request cannot overwrite a newer choice', async () => {
   await flush();
   expect(register).toHaveBeenCalledTimes(3);
   expect(lastTypes()).toEqual(ALL.slice(2));
+});
+
+test('a new kind starts on, except for someone who turned everything off', () => {
+  const older = ALL.filter(type => type !== 'room_chat');
+  const saved = (value: boolean) =>
+    Object.fromEntries(
+      [...older, 'morning_dream_card'].map(type => [type, value]),
+    );
+  expect(restarted(saved(true))).toEqual(ALL);
+  expect(restarted({ ...saved(false), dream_given: true })).toEqual([
+    'dream_given',
+    'room_chat',
+  ]);
+  expect(restarted(saved(false))).toEqual([]);
 });

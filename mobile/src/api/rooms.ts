@@ -1,4 +1,4 @@
-import { requestJson } from './httpClient';
+import { requestJson, requestVoid } from './httpClient';
 import type { Dream } from '../types/dream';
 
 export type ApiDreamRoom = {
@@ -8,6 +8,7 @@ export type ApiDreamRoom = {
   lastGivenAt: string | null;
   dreamCount: number;
   chatUnread?: boolean;
+  notificationsEnabled?: boolean;
   todayDreamCount: number;
   memberIds: string[];
   members: {
@@ -54,6 +55,19 @@ export function updateRoom(
     method: 'PATCH',
     token,
     body: JSON.stringify(payload),
+  });
+}
+
+export function setRoomNotifications(
+  roomId: string,
+  enabled: boolean,
+  token?: string | null,
+) {
+  return requestVoid(`/rooms/${encodeURIComponent(roomId)}/notifications`, {
+    method: 'PUT',
+    token,
+    timeoutMs: 15000,
+    body: JSON.stringify({ enabled }),
   });
 }
 

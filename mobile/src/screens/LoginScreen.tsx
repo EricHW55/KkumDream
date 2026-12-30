@@ -3,7 +3,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 
 import { useSocialLogin } from '../auth/useSocialLogin';
-import { AppleLoginButton } from '../components/AppleLoginButton';
+import {
+  AppleLoginButton,
+  LOGIN_BUTTON_HEIGHT,
+  loginLabelSize,
+} from '../components/AppleLoginButton';
 import { LoginAgreement } from '../components/LegalLinks';
 import { LoginSky } from '../components/LoginSky';
 import { MoonAvatar } from '../components/MoonAvatar';
@@ -58,7 +62,6 @@ export function LoginScreen() {
               </Text>
             </View>
           ) : null}
-          <AppleLoginButton disabled={isSubmitting} onPress={loginWithApple} />
           <Pressable
             accessibilityRole="button"
             disabled={!isGoogleConfigured || isSubmitting}
@@ -77,6 +80,7 @@ export function LoginScreen() {
               {isSubmitting ? '로그인 중...' : 'Google로 계속하기'}
             </Text>
           </Pressable>
+          <AppleLoginButton disabled={isSubmitting} onPress={loginWithApple} />
         </View>
 
         <Text style={styles.subtitle}>함께 꿈을 주고받는 방</Text>
@@ -172,7 +176,7 @@ const styles = StyleSheet.create({
   },
   footer: {
     gap: 7,
-    marginBottom: 159,
+    marginBottom: 135,
     alignItems: 'center',
     zIndex: 1,
   },
@@ -199,7 +203,7 @@ const styles = StyleSheet.create({
   },
   googleButton: {
     width: '100%',
-    minHeight: 53,
+    minHeight: LOGIN_BUTTON_HEIGHT,
     borderRadius: 18,
     borderWidth: 1,
     borderColor: colors.divider,
@@ -215,7 +219,7 @@ const styles = StyleSheet.create({
   googleButtonText: {
     color: colors.textGoogleLogin,
     ...handwritingFont('700'),
-    fontSize: 16,
+    fontSize: loginLabelSize(LOGIN_BUTTON_HEIGHT),
     includeFontPadding: false,
   },
   setupText: {
