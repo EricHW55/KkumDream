@@ -4,14 +4,14 @@
   "expo": {
     "name": "꿈드림 - 꿈을 선물해요",
     "slug": "kkumdream-mobile",
-    "version": "1.3.11",
+    "version": "1.3.13",
     "ios": {
       "bundleIdentifier": "com.kkumdreammobile",
-      "buildNumber": "17"
+      "buildNumber": "18"
     },
     "android": {
       "package": "com.kkumdreammobile",
-      "versionCode": 19
+      "versionCode": 20
     },
     "extra": {
       "eas": {
