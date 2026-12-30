@@ -27,15 +27,19 @@ async def create_report(
         payload.target_type,
         payload.target_id,
     )
+    detail = payload.detail.strip() if payload.detail else None
     if payload.target_type == "chat":
-        reported_user_id = await session.scalar(
-            select(ChatMessage.sender_id)
+        message = await session.scalar(
+            select(ChatMessage)
             .join(GroupMember, GroupMember.group_id == ChatMessage.group_id)
             .where(ChatMessage.id == payload.target_id, GroupMember.user_id == reporter_id,
                    *visible_messages(reporter_id))
         )
-        if reported_user_id is None:
+        if message is None:
             raise NotFoundError()
+        reported_user_id = message.sender_id
+        # The sender may still edit or delete it before anyone reviews the report.
+        detail = "\n".join(filter(None, [detail, f"신고 당시 메시지: {message.content}"]))
     if reported_user_id == reporter_id:
         raise BadRequestError("Cannot report yourself")
 
@@ -45,7 +49,7 @@ async def create_report(
         target_id=payload.target_id,
         reported_user_id=reported_user_id,
         reason=payload.reason,
-        detail=payload.detail.strip() if payload.detail else None,
+        detail=detail,
     )
     session.add(report)
     try:

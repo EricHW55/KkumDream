@@ -11,7 +11,7 @@ from app.models.chat import ChatMessage
 from app.models.dream import DailyGiveLimit, Dream, DreamComment, DreamReaction
 from app.models.friendship import Friendship
 from app.models.group import Group, GroupMember
-from app.models.safety import UserBlock
+from app.models.safety import ContentReport, UserBlock
 from app.models.social import Favorite, FeaturedDream, RoomProfile
 from app.models.user import DeviceToken, User
 from app.services.apple_auth_service import revoke_apple_access
@@ -51,6 +51,12 @@ async def delete_user_account(session: AsyncSession, user_id: UUID) -> None:
 
     now = datetime.now(UTC)
     await session.execute(delete(ChatMessage).where(ChatMessage.sender_id == user_id))
+    # Reports of a message hold a copy of it.
+    await session.execute(
+        update(ContentReport)
+        .where(ContentReport.reported_user_id == user_id, ContentReport.target_type == "chat")
+        .values(detail=None)
+    )
     for model in (Favorite, FeaturedDream, RoomProfile):
         await session.execute(delete(model).where(model.user_id == user_id))
     await _delete_user_drafts(session, user_id)
