@@ -22,6 +22,7 @@ import paperTexture from './src/assets/textures/paper_texture.webp';
 import { DreamCardFrame } from './src/components/DreamCardFrame';
 import { IosUpdateModal } from './src/components/IosUpdateModal';
 import { PassModal } from './src/components/PassModal';
+import { useSessionRenewal } from './src/auth/useSessionRenewal';
 import { prehydrateComposeDraftCache } from './src/data/composeDraftCache';
 import { usePassPurchaseRecovery } from './src/hooks/usePassPurchaseRecovery';
 import {
@@ -74,6 +75,7 @@ function App() {
             barStyle="dark-content"
             backgroundColor={colors.background}
           />
+          <SessionRenewal />
           <PushNotificationRegistrar />
           <PushNotificationNavigator />
           <AndroidInAppUpdateGate />
@@ -87,6 +89,11 @@ function App() {
       </QueryClientProvider>
     </GestureHandlerRootView>
   );
+}
+
+function SessionRenewal() {
+  useSessionRenewal();
+  return null;
 }
 
 function AndroidInAppUpdateGate() {

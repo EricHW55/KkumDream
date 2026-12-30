@@ -1,4 +1,5 @@
 import { API_BASE_URL } from '../config/env';
+import { latestToken, useSessionStore } from '../store/sessionStore';
 
 type RequestOptions = RequestInit & {
   timeoutMs?: number;
@@ -43,7 +44,7 @@ async function sendRequest(
     headers.set('Content-Type', 'application/json');
   }
   if (token) {
-    headers.set('Authorization', `Bearer ${token}`);
+    headers.set('Authorization', `Bearer ${latestToken(token)}`);
   }
 
   const controller = new AbortController();
@@ -58,6 +59,9 @@ async function sendRequest(
   });
 
   if (!response.ok) {
+    if (response.status === 401 && token) {
+      useSessionStore.getState().expireSession(token);
+    }
     const body = await response.text();
     throw new ApiError(
       response.status,

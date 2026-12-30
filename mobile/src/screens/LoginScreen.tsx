@@ -9,14 +9,19 @@ import { LoginSky } from '../components/LoginSky';
 import { MoonAvatar } from '../components/MoonAvatar';
 import { PaperTextureOverlay } from '../components/PaperTextureOverlay';
 import { GOOGLE_IOS_CLIENT_ID, GOOGLE_WEB_CLIENT_ID } from '../config/env';
+import { useSessionStore } from '../store/sessionStore';
 import { colors } from '../theme/colors';
 import { interactionStyles } from '../theme/interactions';
 import { handwritingFont, fontFamily } from '../theme/typography';
+
+const SESSION_EXPIRED = '로그인이 만료됐어요. 다시 로그인해 주세요.';
 
 export function LoginScreen() {
   const insets = useSafeAreaInsets();
   const { loginWithApple, loginWithGoogle, error, isSubmitting } =
     useSocialLogin();
+  const isExpired = useSessionStore(state => state.isExpired);
+  const notice = error ?? (isExpired ? SESSION_EXPIRED : null);
   const isGoogleConfigured =
     GOOGLE_WEB_CLIENT_ID.length > 0 &&
     (Platform.OS === 'android' || GOOGLE_IOS_CLIENT_ID.length > 0);
@@ -41,7 +46,7 @@ export function LoginScreen() {
 
       <View style={styles.footer}>
         <View style={styles.action}>
-          {error ? (
+          {notice ? (
             <View pointerEvents="none" style={styles.errorBanner}>
               <Text
                 style={styles.errorText}
@@ -49,7 +54,7 @@ export function LoginScreen() {
                 adjustsFontSizeToFit
                 minimumFontScale={0.7}
               >
-                {error}
+                {notice}
               </Text>
             </View>
           ) : null}

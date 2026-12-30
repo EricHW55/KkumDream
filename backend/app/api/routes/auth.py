@@ -102,6 +102,18 @@ def _start_session(user: User) -> AuthSessionOut:
     )
 
 
+@router.post("/refresh", response_model=AuthSessionOut)
+async def refresh_session(
+    user_id: UUID = Depends(current_user_id),
+    session: AsyncSession = Depends(db_session),
+) -> AuthSessionOut:
+    """Trade a sign-in that still works for one that starts its time over."""
+    user = await get_user(session, user_id)
+    if user is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+    return _start_session(user)
+
+
 @router.get("/me", response_model=UserOut)
 async def me(
     user_id: UUID = Depends(current_user_id),

@@ -1,3 +1,4 @@
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
@@ -7,11 +8,14 @@ from fastapi import HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
 from firebase_admin import messaging
 from google.auth.exceptions import GoogleAuthError, TransportError
+from httpx import ASGITransport, AsyncClient
+from jose import jwt
 from sqlalchemy.exc import IntegrityError
 
 from app.api.routes import auth
 from app.core import security
 from app.core.config import settings
+from app.main import app
 from app.models.user import User
 from app.services import billing_service, push_service, user_service
 
@@ -46,6 +50,41 @@ async def test_unusable_app_token_asks_for_sign_in(monkeypatch):
         await security.get_current_user_id(
             HTTPAuthorizationCredentials(scheme="Bearer", credentials="expired")
         )
+    assert error.value.status_code == 401
+
+
+async def test_refresh_extends_the_sign_in(monkeypatch):
+    user = User(
+        id=uuid4(), provider="google", provider_user_id="1", nickname="달",
+        email="a@b.c", created_at=datetime.now(UTC),
+    )
+    session = AsyncMock()
+    session.get.return_value = user
+    monkeypatch.setattr(settings, "app_jwt_expire_days", 30)
+    renewed = await auth.refresh_session(user.id, session)
+    claims = jwt.get_unverified_claims(renewed.access_token)
+    assert claims["exp"] > (datetime.now(UTC) + timedelta(days=29)).timestamp()
+    assert await security.get_current_user_id(
+        HTTPAuthorizationCredentials(scheme="Bearer", credentials=renewed.access_token)
+    ) == user.id
+
+
+async def test_refresh_needs_a_sign_in_that_still_works(monkeypatch):
+    monkeypatch.setattr(settings, "supabase_jwt_secret", None)
+    monkeypatch.setattr(settings, "app_jwt_expire_days", -1)
+    expired = security.create_app_access_token(uuid4())
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.post(
+            "/api/v1/auth/refresh", headers={"Authorization": f"Bearer {expired}"}
+        )
+    assert response.status_code == 401
+
+    session = AsyncMock()
+    session.get.return_value = None
+    with pytest.raises(HTTPException) as error:
+        await auth.refresh_session(uuid4(), session)
     assert error.value.status_code == 401
 
 

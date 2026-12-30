@@ -44,6 +44,15 @@ function postLogin(path: string, payload: object) {
   );
 }
 
+/** A new token for a sign-in that still works. */
+export function renewAccessToken(token: string) {
+  return requestJson<AuthSession>('/auth/refresh', {
+    method: 'POST',
+    token,
+    timeoutMs: 15000,
+  });
+}
+
 export function deleteAccount(token: string) {
   return requestVoid('/auth/me', { method: 'DELETE', token });
 }
