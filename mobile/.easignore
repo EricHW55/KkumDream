@@ -19,6 +19,7 @@ __pycache__/
 .env.*
 secrets/
 *.jks
+key.properties
 *.p8
 .idea/
 .vscode/

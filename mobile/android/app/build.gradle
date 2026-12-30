@@ -100,8 +100,8 @@ android {
         applicationId "com.kkumdreammobile"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 18
-        versionName "1.3.11"
+        versionCode 19
+        versionName "1.3.12"
     }
     signingConfigs {
         debug {
