@@ -79,6 +79,17 @@ if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
 }
 
+// Android loads the handwriting fonts by name from assets/fonts. Pack only those:
+// React Native already bundles the images, so packing src/assets doubled them.
+def fontAssetsDir = layout.buildDirectory.dir("generated/fontAssets").get().asFile
+def syncFontAssets = tasks.register("syncFontAssets", Sync) {
+    from("../../src/assets/fonts") {
+        exclude "NanumSaRangHaeADeur.ttf" // Not used by any card design.
+    }
+    into new File(fontAssetsDir, "fonts")
+}
+tasks.named("preBuild") { dependsOn(syncFontAssets) }
+
 android {
     ndkVersion rootProject.ext.ndkVersion
     buildToolsVersion rootProject.ext.buildToolsVersion
@@ -120,7 +131,7 @@ android {
     }
     sourceSets {
         main {
-            assets.srcDirs += ['../../src/assets']
+            assets.srcDirs += [fontAssetsDir]
         }
     }
 }

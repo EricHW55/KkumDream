@@ -13,10 +13,10 @@ import {
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import cloudLeftImage from './src/assets/illustrations/dream_loading_cloud_left.png';
-import cloudRightImage from './src/assets/illustrations/dream_loading_cloud_right.png';
-import moonImage from './src/assets/illustrations/dream_loading_moon.png';
-import starImage from './src/assets/illustrations/dream_loading_star.png';
+import cloudLeftImage from './src/assets/illustrations/dream_loading_cloud_left.webp';
+import cloudRightImage from './src/assets/illustrations/dream_loading_cloud_right.webp';
+import moonImage from './src/assets/illustrations/dream_loading_moon.webp';
+import starImage from './src/assets/illustrations/dream_loading_star.webp';
 import agedLetterPaperTexture from './src/assets/textures/aged_letter_paper.webp';
 import paperTexture from './src/assets/textures/paper_texture.webp';
 import { DreamCardFrame } from './src/components/DreamCardFrame';
