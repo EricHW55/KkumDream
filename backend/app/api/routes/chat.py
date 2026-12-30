@@ -36,8 +36,7 @@ Actor = Annotated[UUID, Depends(current_user_id)]
 DB = Annotated[AsyncSession, Depends(db_session)]
 
 
-class SendMessage(ApiModel):
-    client_id: UUID
+class EditMessage(ApiModel):
     content: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
 
     @field_validator("content")
@@ -46,6 +45,10 @@ class SendMessage(ApiModel):
         if any(ord(c) < 32 and c != "\n" for c in value) or value.count("\n") > 8:
             raise ValueError("Invalid message")
         return value
+
+
+class SendMessage(EditMessage):
+    client_id: UUID
 
 
 class Message(ApiModel):
@@ -155,6 +158,42 @@ async def send(
     # After the answer: the sender does not wait for the notification service.
     tasks.add_task(notify_room, room, uid)
     return output(message, user, uid)
+
+
+async def own_message(session: DB, room_id: str, message_id: UUID, uid: Actor) -> ChatMessage:
+    room = _parse_room_id(room_id)
+    await _require_group_member(session, room, uid)
+    message = await session.scalar(
+        select(ChatMessage)
+        .where(
+            ChatMessage.id == message_id,
+            ChatMessage.group_id == room,
+            ChatMessage.sender_id == uid,
+            ChatMessage.hidden_at.is_(None),
+        )
+        .with_for_update()
+    )
+    if not message:
+        raise NotFoundError()
+    return message
+
+
+OwnMessage = Annotated[ChatMessage, Depends(own_message)]
+
+
+# The database trigger tells everyone in the room about both.
+@router.patch("/{room_id}/chat/{message_id}")
+async def edit(message: OwnMessage, payload: EditMessage, session: DB, uid: Actor) -> Message:
+    user = await session.get_one(User, uid)
+    message.content = payload.content
+    await session.commit()
+    return output(message, user, uid)
+
+
+@router.delete("/{room_id}/chat/{message_id}", status_code=204)
+async def remove(message: OwnMessage, session: DB) -> None:
+    await session.delete(message)
+    await session.commit()
 
 
 @router.put("/{room_id}/chat/read/{seq}", status_code=204)

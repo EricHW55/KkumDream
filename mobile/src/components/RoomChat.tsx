@@ -1,5 +1,5 @@
-import { memo, useEffect, useState } from 'react';
-import { SendHorizontal } from 'lucide-react-native';
+import { memo, useEffect, useRef, useState } from 'react';
+import { Check, SendHorizontal, X } from 'lucide-react-native';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -9,7 +9,7 @@ import { colors } from '../theme/colors';
 import { interactionStyles } from '../theme/interactions';
 import { handwritingFont } from '../theme/typography';
 import { fitText } from '../utils/fitText';
-import { useKeyboardShown } from './KeyboardPage';
+import { followsKeyboard, useKeyboardShown } from './KeyboardPage';
 import { ProfileAvatar } from './ProfileAvatar';
 
 const AVATAR_SIZE = 42;
@@ -20,6 +20,7 @@ type BubbleProps = {
   /** Opens or closes a run of messages by one person in the same minute. */
   first: boolean;
   last: boolean;
+  onMenu: (message: Message, bubble: View) => void;
   onProfile: (userId: string) => void;
   onReport: (message: Message) => void;
 };
@@ -29,9 +30,11 @@ export const ChatBubble = memo(function ChatBubble({
   mine,
   first,
   last,
+  onMenu,
   onProfile,
   onReport,
 }: BubbleProps) {
+  const bubbleRef = useRef<View>(null);
   const openProfile = () => onProfile(message.senderId);
   const time = last ? (
     <Text style={styles.meta}>
@@ -47,9 +50,16 @@ export const ChatBubble = memo(function ChatBubble({
     return (
       <View style={[styles.row, styles.mine, first && styles.firstRow]}>
         {time}
-        <View style={[styles.bubble, styles.myBubble]}>
+        <Pressable
+          ref={bubbleRef}
+          accessibilityHint="길게 눌러 복사, 수정 또는 삭제"
+          onLongPress={() =>
+            bubbleRef.current && onMenu(message, bubbleRef.current)
+          }
+          style={[styles.bubble, styles.myBubble]}
+        >
           <Text style={styles.text}>{fitText(message.content)}</Text>
-        </View>
+        </Pressable>
       </View>
     );
   }
@@ -146,52 +156,77 @@ export function ConnectingNote() {
   return late ? <Text style={styles.note}>실시간 연결 중…</Text> : null;
 }
 
-export function Composer({ submit }: { submit: (value: string) => void }) {
+type ComposerProps = {
+  submit: (value: string) => void;
+  /** Set while a sent message is being rewritten. */
+  editing?: { content: string; saving: boolean; onCancel: () => void };
+};
+
+export function Composer({ submit, editing }: ComposerProps) {
   const insets = useSafeAreaInsets();
   const keyboardShown = useKeyboardShown();
-  const [text, setText] = useState('');
-  const ready = !!text.trim() && text.trim().split('\n').length <= 9;
+  const [text, setText] = useState(editing?.content ?? '');
+  const ready =
+    !!text.trim() && text.trim().split('\n').length <= 9 && !editing?.saving;
+  const Icon = editing ? Check : SendHorizontal;
   return (
     <View
       style={[
         styles.composer,
-        keyboardShown
+        keyboardShown && !followsKeyboard
           ? styles.overKeyboard
           : // Clear of the navigation bar, or of the edge where there is none.
             { paddingBottom: insets.bottom ? insets.bottom + 10 : 16 },
       ]}
     >
-      <TextInput
-        multiline
-        maxLength={300}
-        value={text}
-        onChangeText={setText}
-        placeholder="메시지 남기기"
-        placeholderTextColor={colors.textMuted}
-        accessibilityLabel="메시지, 최대 300자"
-        style={styles.input}
-      />
-      <Pressable
-        disabled={!ready}
-        accessibilityLabel="보내기"
-        accessibilityRole="button"
-        accessibilityState={{ disabled: !ready }}
-        style={({ pressed }) => [
-          styles.send,
-          !ready && styles.sendDisabled,
-          pressed && interactionStyles.pressed,
-        ]}
-        onPress={() => {
-          submit(text);
-          setText('');
-        }}
-      >
-        <SendHorizontal
-          color={ready ? '#FFFFFF' : colors.textMuted}
-          size={21}
-          strokeWidth={2.4}
+      {editing ? (
+        <View style={styles.editing}>
+          <Text style={styles.editingText}>{fitText('메시지 수정 중')}</Text>
+          <Pressable
+            accessibilityLabel="수정 취소"
+            accessibilityRole="button"
+            hitSlop={8}
+            onPress={editing.onCancel}
+            style={styles.cancelEdit}
+          >
+            <X color={colors.textSecondary} size={18} />
+          </Pressable>
+        </View>
+      ) : null}
+      <View style={styles.writing}>
+        <TextInput
+          autoFocus={!!editing}
+          multiline
+          maxLength={300}
+          value={text}
+          onChangeText={setText}
+          placeholder="메시지 남기기"
+          placeholderTextColor={colors.textMuted}
+          accessibilityLabel="메시지, 최대 300자"
+          style={styles.input}
         />
-      </Pressable>
+        <Pressable
+          disabled={!ready}
+          accessibilityLabel={editing ? '수정 저장' : '보내기'}
+          accessibilityRole="button"
+          accessibilityState={{ disabled: !ready }}
+          style={({ pressed }) => [
+            styles.send,
+            !ready && styles.sendDisabled,
+            pressed && interactionStyles.pressed,
+          ]}
+          onPress={() => {
+            submit(text);
+            if (!editing) setText('');
+          }}
+        >
+          <Icon
+            color={ready ? '#FFFFFF' : colors.textMuted}
+            size={21}
+            strokeWidth={2.4}
+          />
+        </Pressable>
+      </View>
     </View>
   );
 }
@@ -262,9 +297,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
   composer: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: 8,
+    gap: 6,
     paddingTop: 8,
     paddingHorizontal: 14,
     borderTopWidth: StyleSheet.hairlineWidth,
@@ -272,6 +305,21 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   overKeyboard: { paddingBottom: 8 },
+  writing: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
+  editing: { flexDirection: 'row', alignItems: 'center', paddingLeft: 6 },
+  editingText: {
+    flex: 1,
+    color: colors.primary,
+    ...handwritingFont('700'),
+    fontSize: 14,
+    includeFontPadding: false,
+  },
+  cancelEdit: {
+    width: 46,
+    height: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   input: {
     flex: 1,
     minHeight: 46,

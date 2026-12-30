@@ -5,12 +5,21 @@ import {
   NavigationContainer,
 } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { Alert, FlatList, StyleSheet, Text, TextInput } from 'react-native';
+import {
+  Alert,
+  Clipboard,
+  FlatList,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { dreamFixture } from '../__fixtures__/dream';
 import { CardDeck } from '../src/components/CardDeck';
+import { MENU_HEIGHT, menuPlace } from '../src/components/MessageMenu';
 import { Composer } from '../src/components/RoomChat';
 import { RoomProfile } from '../src/components/RoomProfile';
 import * as chatData from '../src/data/chat';
@@ -60,6 +69,8 @@ let announce: Parameters<typeof chatData.watchChat>[2];
 let cardTime: string;
 let bells: { url: string; enabled: boolean }[];
 let bellStatus: number;
+let changes: { method: string; url: string; content?: string }[];
+let changeStatus: number;
 
 async function openRoom(id: string) {
   await act(async () => {
@@ -99,6 +110,30 @@ const press = (label: string) =>
       )[0]
       .props.onPress();
   });
+const holdMessage = (content: string) =>
+  act(async () => {
+    // One fake for every view: the bubble and the page it is on.
+    tree.root
+      .findAllByType(View)[0]
+      .instance.measureInWindow.mockImplementation(
+        (done: (...box: number[]) => void) => done(200, 500, 100, 44),
+      );
+    const bubble = tree.root.findAll(
+      node =>
+        typeof node.props.onLongPress === 'function' &&
+        node.findAll(({ props }) => String(props.children).trim() === content)
+          .length > 0,
+    );
+    bubble[bubble.length - 1].props.onLongPress();
+  });
+const typing = () => {
+  const all = tree.root.findAllByType(TextInput);
+  return all[all.length - 1].props;
+};
+const settle = () =>
+  act(async () => {
+    await new Promise<void>(resolve => setTimeout(resolve, 20));
+  });
 
 beforeEach(() => {
   posts = [];
@@ -107,6 +142,8 @@ beforeEach(() => {
   cardTime = at(20);
   bells = [];
   bellStatus = 204;
+  changes = [];
+  changeStatus = 200;
   messages = [message(2, 30), message(1, 10)];
   client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: Infinity } },
@@ -125,6 +162,17 @@ beforeEach(() => {
     if (url.includes('/chat/read/')) {
       reads += 1;
       return new Response(null, { status: 204 });
+    }
+    if (init?.method === 'PATCH' || init?.method === 'DELETE') {
+      const { method, body } = init;
+      const { content } = body ? JSON.parse(String(body)) : { content: '' };
+      changes.push({ method, url: url.split('/chat/')[1], content });
+      if (changeStatus === 200) {
+        messages = messages
+          .filter(({ id }) => method === 'PATCH' || !url.endsWith(id))
+          .map(old => (url.endsWith(old.id) ? { ...old, content } : old));
+      }
+      return new Response('{}', { status: changeStatus });
     }
     if (url.includes('/chat')) {
       if (init?.method !== 'POST') {
@@ -184,6 +232,87 @@ test('a message typed under the timeline is sent once and stays newest', async (
   expect(posts.map(post => post.content)).toEqual(['좋은 꿈이다']);
   expect(rows()).toEqual([posts[0].clientId, 'm2', 'card', 'm1']);
   expect(tree.root.findByType(TextInput).props.value).toBe('');
+});
+
+test('holding my message copies it', async () => {
+  const copy = jest.spyOn(Clipboard, 'setString').mockReturnValue(undefined);
+  messages = [message(3, 40, 'me'), ...messages];
+  await openRoom('g:copy');
+  await holdMessage('말 3');
+  await press('메시지 복사');
+  expect(copy).toHaveBeenCalledWith('말 3');
+  // Choosing something closes the menu.
+  expect(
+    tree.root.findAll(node => node.props.accessibilityLabel === '메시지 복사'),
+  ).toEqual([]);
+});
+
+test.each([
+  ['over the bubble', 600, 44, { bottom: 208, origin: 'bottom right' }],
+  ['under it near the top', 120, 44, { top: 172, origin: 'top right' }],
+  ['on a bubble that fills the page', 90, 650, { top: 784 - MENU_HEIGHT }],
+])('the menu of a message opens %s', (_, y, height, place) => {
+  const bubble = { x: 250, y, width: 120, height };
+  const page = { width: 390, height: 800, top: 100, bottom: 16 };
+  expect(menuPlace(bubble, page)).toEqual({
+    right: 20,
+    origin: 'top right',
+    ...place,
+  });
+});
+
+test('holding my message edits it, and what was being typed comes back', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+  messages = [message(3, 40, 'me'), ...messages];
+  await openRoom('g:edit');
+  await act(async () => typing().onChangeText('쓰던 말'));
+  await holdMessage('말 3');
+  await press('메시지 수정');
+  expect(typing().value).toBe('말 3');
+
+  await act(async () => typing().onChangeText(' 고친 말 '));
+  changeStatus = 500;
+  await press('수정 저장');
+  await settle();
+  expect(alert).toHaveBeenCalled();
+  expect(typing().value).toBe(' 고친 말 ');
+
+  changeStatus = 200;
+  await press('수정 저장');
+  await settle();
+  const edit = { method: 'PATCH', url: 'm3', content: '고친 말' };
+  expect(changes).toEqual([edit, edit]);
+  expect(rows()).toEqual(['m3', 'm2', 'card', 'm1']);
+  expect(
+    tree.root.findAll(({ props }) => String(props.children).trim() === '고친 말')
+      .length,
+  ).toBeGreaterThan(0);
+  expect(typing().value).toBe('쓰던 말');
+  expect(posts).toEqual([]);
+});
+
+test('an edit can be given up', async () => {
+  messages = [message(3, 40, 'me'), ...messages];
+  await openRoom('g:give-up');
+  await holdMessage('말 3');
+  await press('메시지 수정');
+  await press('수정 취소');
+  expect(typing().value).toBe('');
+  expect(changes).toEqual([]);
+});
+
+test('holding my message deletes it after a question', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+  messages = [message(3, 40, 'me'), ...messages];
+  await openRoom('g:delete');
+  await holdMessage('말 3');
+  await press('메시지 삭제');
+  expect(changes).toEqual([]);
+  const answer = alert.mock.calls[0][2]!.find(({ text }) => text === '삭제')!;
+  await act(async () => answer.onPress!());
+  await settle();
+  expect(changes).toEqual([{ method: 'DELETE', url: 'm3', content: '' }]);
+  expect(rows()).toEqual(['m2', 'card', 'm1']);
 });
 
 test('the cards of today take the place of the chat and back', async () => {

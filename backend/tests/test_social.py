@@ -3,7 +3,7 @@
 import asyncio
 import os
 from datetime import UTC, datetime
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -16,6 +16,7 @@ from app.core.security import create_app_access_token
 from app.main import create_app
 from app.models import Dream, Group, GroupMember, User, UserBlock
 from app.models.chat import ChatMessage
+from app.models.safety import ContentReport
 
 pytestmark = pytest.mark.skipif(
     os.getenv("KD_TEST_DB") != "disposable"
@@ -193,6 +194,51 @@ async def test_chat_block_is_one_directional_and_reversible(people):
     assert await unread(b)
     assert (await c.delete(f"safety/blocks/{b}", headers=auth(a))).is_success
     assert await seen(a) == ["a2", "b2", "b1", "a1"]
+
+
+async def test_only_the_sender_edits_or_deletes_a_message(people):
+    c, a, b, outsider, room, _ = people
+    url = room + "/chat"
+    sent = (
+        await c.post(url, json={"clientId": str(uuid4()), "content": "첫 꿈"}, headers=auth(a))
+    ).json()
+    message = f"{url}/{sent['id']}"
+    edit = {"content": " 고친 꿈 "}
+    for uid, status in [(b, 404), (outsider, 403)]:
+        assert (await c.patch(message, json=edit, headers=auth(uid))).status_code == status
+        assert (await c.delete(message, headers=auth(uid))).status_code == status
+    for content in [" ", "a" * 301, "\n".join("a" * 10)]:
+        bad = await c.patch(message, json={"content": content}, headers=auth(a))
+        assert bad.status_code == 422
+    # The place in the conversation stays.
+    edited = (await c.patch(message, json=edit, headers=auth(a))).json()
+    assert edited == {**sent, "content": "고친 꿈"}
+    assert [m["content"] for m in (await c.get(url, headers=auth(b))).json()] == ["고친 꿈"]
+    assert (await c.delete(message, headers=auth(a))).status_code == 204
+    assert (await c.get(url, headers=auth(b))).json() == []
+    assert not (await c.get("rooms", headers=auth(b))).json()[0]["chatUnread"]
+    assert (await c.delete(message, headers=auth(a))).status_code == 404
+    assert (await c.patch(message, json=edit, headers=auth(a))).status_code == 404
+
+
+async def test_a_report_keeps_the_message_as_it_was(people):
+    from app.services.user_service import delete_user_account
+
+    c, a, b, _, room, _ = people
+    url = room + "/chat"
+    sent = (
+        await c.post(url, json={"clientId": str(uuid4()), "content": "나쁜 말"}, headers=auth(a))
+    ).json()
+    report = {"targetType": "chat", "targetId": sent["id"], "reason": "harassment"}
+    report_id = (await c.post("safety/reports", json=report, headers=auth(b))).json()["id"]
+    message = f"{url}/{sent['id']}"
+    assert (await c.patch(message, json={"content": "고운 말"}, headers=auth(a))).is_success
+    assert (await c.delete(message, headers=auth(a))).is_success
+    async with AsyncSessionLocal() as db:
+        assert "나쁜 말" in (await db.get(ContentReport, UUID(report_id))).detail
+        await delete_user_account(db, a)
+    async with AsyncSessionLocal() as db:
+        assert (await db.get(ContentReport, UUID(report_id))).detail is None
 
 
 async def test_socket_notifies_after_commit_and_revokes_on_leave(people, monkeypatch):
