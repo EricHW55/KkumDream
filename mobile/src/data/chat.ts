@@ -1,5 +1,6 @@
 import { AppState, type AppStateStatus } from 'react-native';
 import { API_BASE_URL } from '../config/env';
+import { latestToken } from '../store/sessionStore';
 
 export type Message = {
   id: string;
@@ -57,7 +58,7 @@ export function watchChat(
     socket = ws;
     timer = setTimeout(() => ws.close(), 15000);
     ws.onopen = () => {
-      if (socket === ws) ws.send(token);
+      if (socket === ws) ws.send(latestToken(token));
     };
     ws.onmessage = e => {
       if (socket !== ws || (e.data !== 'reset' && e.data !== 'new')) return;

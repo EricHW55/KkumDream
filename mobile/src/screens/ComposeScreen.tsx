@@ -309,6 +309,8 @@ export function ComposeScreen({ navigation }: Props) {
   const [actionError, setActionError] = useState<string | null>(null);
   const [isGiving, setIsGiving] = useState(false);
   const [hasHydratedComposeDraft, setHasHydratedComposeDraft] = useState(false);
+  // Saves the last keystrokes if the screen closes before the timer does.
+  const unsavedComposeDraftRef = useRef<(() => void) | null>(null);
   const cacheWriteTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
@@ -481,7 +483,11 @@ export function ComposeScreen({ navigation }: Props) {
     if (cacheWriteTimeoutRef.current) {
       clearTimeout(cacheWriteTimeoutRef.current);
     }
-    cacheWriteTimeoutRef.current = setTimeout(flushComposeDraftCache, 250);
+    unsavedComposeDraftRef.current = flushComposeDraftCache;
+    cacheWriteTimeoutRef.current = setTimeout(() => {
+      unsavedComposeDraftRef.current = null;
+      flushComposeDraftCache();
+    }, 250);
 
     return () => {
       if (cacheWriteTimeoutRef.current) {
@@ -489,6 +495,8 @@ export function ComposeScreen({ navigation }: Props) {
       }
     };
   }, [flushComposeDraftCache, hasHydratedComposeDraft]);
+
+  useEffect(() => () => unsavedComposeDraftRef.current?.(), []);
 
   const flushDraftDesignToServer = useCallback(async () => {
     if (!token || draft?.status !== 'draft') {
@@ -1058,6 +1066,7 @@ export function ComposeScreen({ navigation }: Props) {
         },
         token,
       );
+      unsavedComposeDraftRef.current = null;
       removeComposeDraftSnapshot(sessionUserId);
       setDraft(result);
       setIsRecipientModalVisible(false);
