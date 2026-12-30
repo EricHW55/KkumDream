@@ -314,18 +314,12 @@ export function DreamLibraryView({
     setMode(readLibraryMode(viewModeCacheKey));
   }, [viewModeCacheKey]);
 
-  // Pressing the tab one is already on: cards, calendar, favorites, cards…
+  // Pressing the tab one is already on switches the view.
   useEffect(() =>
     navigation.addListener('tabPress', () => {
-      if (!navigation.isFocused()) {
-        return;
+      if (navigation.isFocused()) {
+        updateMode(mode === 'archive' ? 'calendar' : 'archive');
       }
-      if (mode === 'archive' && !onlyStars) {
-        updateMode('calendar');
-        return;
-      }
-      toggleStars();
-      updateMode('archive');
     }),
   );
 

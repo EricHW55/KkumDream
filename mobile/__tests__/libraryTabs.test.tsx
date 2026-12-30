@@ -34,9 +34,6 @@ const pressTab = (label: string) =>
 /** What the inbox (first) or the outbox (second) shows. */
 const shown = (index: number) => {
   const view = tree.root.findAllByType(DreamLibraryView)[index];
-  if (view.props.onlyStars) {
-    return 'favorites';
-  }
   const isCalendar = view.findAll(
     node => node.props.accessibilityLabel === '달력 월 선택',
   ).length;
@@ -71,13 +68,28 @@ afterEach(async () => {
   client.clear();
 });
 
-test('pressing the open tab again goes round cards, calendar, favorites', async () => {
-  const round = [];
+const stars = () =>
+  tree.root.findAll(
+    node =>
+      node.props.accessibilityLabel === '즐겨찾기만 보기' &&
+      typeof node.props.onPress === 'function',
+  )[0].props;
+
+test('pressing the open tab again switches between cards and calendar', async () => {
+  const seen = [];
   for (let i = 0; i < 4; i += 1) {
-    round.push(shown(0));
+    seen.push(shown(0));
     await pressTab('Inbox');
   }
-  expect(round).toEqual(['cards', 'calendar', 'favorites', 'cards']);
+  expect(seen).toEqual(['cards', 'calendar', 'cards', 'calendar']);
+  expect(stars().accessibilityState.checked).toBe(false);
+});
+
+test('the favorites filter stays as it was', async () => {
+  await act(async () => stars().onPress());
+  await pressTab('Inbox');
+  await pressTab('Inbox');
+  expect(stars().accessibilityState.checked).toBe(true);
 });
 
 test('coming from another tab changes nothing', async () => {
