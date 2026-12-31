@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
+import httpx
 import pytest
 from sqlalchemy import delete, select
 
@@ -112,16 +113,40 @@ async def test_storage_failure_records_cost_and_stays_queued_until_the_last_atte
     did = await add()
     assert await image_worker.run_once()
     assert await state(did) == ("pending", 1, "queued", [0.003])
+    last = await add(attempts=4, age=timedelta(days=1))
     assert await image_worker.run_once()
-    assert await state(did) == ("failed", 2, "failed", [0.003, 0.003])
+    assert await state(last) == ("failed", 5, "failed", [0.003])
+
+
+@pytest.mark.parametrize(
+    ("tries", "too_soon", "due"),
+    [(1, 0, 2), (2, 9, 11), (3, 59, 61), (4, 359, 361)],
+)
+async def test_a_failed_card_waits_longer_before_each_new_try(queue, tries, too_soon, due):
+    add, state = queue
+    early = await add(attempts=tries, age=timedelta(minutes=too_soon))
+    await image_worker.run_once()
+    assert await state(early) == ("pending", tries, "queued", [])
+    ready = await add(attempts=tries, age=timedelta(minutes=due))
+    assert await image_worker.run_once()
+    assert await state(ready) == ("succeeded", tries + 1, "ready", [0.003])
+
+
+async def test_a_card_waiting_to_be_retried_does_not_hold_up_the_next_one(queue):
+    add, state = queue
+    image_worker.generate_image_url.side_effect = [httpx.ConnectError("no route"), "https://x/i"]
+    first, second = await add(), await add()
+    assert await image_worker.run_once() and await image_worker.run_once()
+    states = [await state(did) for did in (first, second)]
+    assert sorted(s[:3] for s in states) == [("pending", 1, "queued"), ("succeeded", 1, "ready")]
 
 
 async def test_generation_failure_records_no_cost(queue):
     add, state = queue
     image_worker.generate_image_url.side_effect = RuntimeError("Replicate down")
-    did = await add(attempts=1)
+    did = await add(attempts=4, age=timedelta(days=1))
     assert await image_worker.run_once()
-    assert await state(did) == ("failed", 2, "failed", [None])
+    assert await state(did) == ("failed", 5, "failed", [None])
     image_worker.send_dream_ready_push.assert_not_awaited()
 
 
@@ -138,25 +163,21 @@ async def test_shutdown_requeues_the_job_without_using_up_its_last_attempt(queue
         await asyncio.Event().wait()
 
     getattr(image_worker, step).side_effect = hang
-    did = await add(attempts=1)
+    did = await add(attempts=4, age=timedelta(days=1))
     # asyncio.run turns the SIGINT sent by Fly into a cancellation like this one.
     run = asyncio.create_task(image_worker.run_once())
     await asyncio.wait_for(started.wait(), 5)
     run.cancel()
     with pytest.raises(asyncio.CancelledError):
         await run
-    assert await state(did) == ("pending", 1, "queued", costs)
-
-    getattr(image_worker, step).side_effect = None
-    assert await image_worker.run_once()
-    assert (await state(did))[:3] == ("succeeded", 2, "ready")
+    assert await state(did) == ("pending", 4, "queued", costs)
 
 
 @pytest.mark.parametrize(
     ("attempts", "age_minutes", "expected"),
     [
         (1, 20, ("pending", 1, "queued", [])),
-        (2, 20, ("failed", 2, "failed", [])),
+        (5, 20, ("failed", 5, "failed", [])),
         (1, 1, ("running", 1, "generating", [])),
     ],
 )
@@ -193,16 +214,16 @@ async def test_web_finishes_a_job_whose_worker_died_midway(queue):
 async def test_a_card_waits_for_credit_and_is_drawn_after_a_top_up(queue):
     add, state = queue
     image_worker.generate_image_url.side_effect = ImageServiceUnavailable("no credit")
-    did = await add(attempts=1)
-    for _ in range(3):
+    did = await add()
+    for _ in range(6):
         with pytest.raises(ImageServiceUnavailable):
             await image_worker.run_once()
-    # Nothing was made, so nothing is logged and the last attempt is still there.
-    assert await state(did) == ("pending", 1, "queued", [])
+    # Nothing was made, so nothing is logged and no attempt is used up.
+    assert await state(did) == ("pending", 0, "queued", [])
 
     image_worker.generate_image_url.side_effect = None
     assert await image_worker.run_once()
-    assert (await state(did))[:3] == ("succeeded", 2, "ready")
+    assert (await state(did))[:3] == ("succeeded", 1, "ready")
 
 
 @pytest.mark.parametrize("loop", ["main", "run_image_backup_loop"])

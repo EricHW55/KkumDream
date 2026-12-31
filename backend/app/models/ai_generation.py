@@ -45,7 +45,7 @@ class AiGenerationJob(Base):
         Integer, nullable=False, default=0, server_default=text("0")
     )
     max_attempts: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=2, server_default=text("2")
+        Integer, nullable=False, default=5, server_default=text("2")
     )
     payload: Mapped[dict] = mapped_column(
         JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")

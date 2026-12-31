@@ -14,7 +14,7 @@ from app.core.config import settings
 from app.models.dream import DreamGroup
 from app.models.group import Group, GroupMember
 from app.models.safety import UserBlock
-from app.models.user import DeviceToken
+from app.models.user import DeviceToken, User
 
 logger = logging.getLogger(__name__)
 
@@ -164,6 +164,40 @@ async def send_room_chat_push(session: AsyncSession, group_id: UUID, sender_id: 
         channel_id=DREAM_ACTIVITY_CHANNEL_ID,
         priority="high",
         replaces=room_id,
+    )
+
+
+async def send_report_push(session: AsyncSession, target_type: str) -> None:
+    """Tell the operator, whose app account uses the support email, to review a report."""
+    kind = {
+        "dream": "꿈카드",
+        "comment": "댓글",
+        "chat": "채팅 메시지",
+        "user": "사용자",
+        "room": "꿈방",
+    }[target_type]
+    # Sent whatever kinds of notification that phone turned off; those settings are for users.
+    stmt = (
+        select(DeviceToken.token)
+        .join(User, User.id == DeviceToken.user_id)
+        .where(
+            func.lower(User.email) == settings.app_support_email.lower(),
+            DeviceToken.enabled.is_(True),
+        )
+    )
+    tokens = list((await session.scalars(stmt)).all())
+    if not tokens:
+        logger.error("A report came in, but no phone is signed in with the support email")
+    await _deliver(
+        session,
+        tokens,
+        title="새 신고가 들어왔어요",
+        body=f"{kind} 신고예요. 24시간 안에 신고 관리 페이지에서 확인해 주세요.",
+        data={},
+        notification_type="content_report",
+        channel_id=DREAM_IMPORTANT_CHANNEL_ID,
+        priority="high",
+        replaces="content_report",
     )
 
 

@@ -221,9 +221,11 @@ async def test_only_the_sender_edits_or_deletes_a_message(people):
     assert (await c.patch(message, json=edit, headers=auth(a))).status_code == 404
 
 
-async def test_a_report_keeps_the_message_as_it_was(people):
+async def test_a_report_keeps_the_message_as_it_was(people, monkeypatch):
     from app.services.user_service import delete_user_account
 
+    # The sender cannot change a message that is already hidden.
+    monkeypatch.setattr(settings, "report_auto_hide_threshold", 0)
     c, a, b, _, room, _ = people
     url = room + "/chat"
     sent = (
