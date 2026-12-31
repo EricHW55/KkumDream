@@ -9,11 +9,12 @@ from sqlalchemy.orm import aliased
 from app.core.config import settings
 from app.core.errors import BadRequestError, ConflictError, NotFoundError
 from app.models.chat import ChatMessage, visible_messages
-from app.models.dream import Dream, DreamComment
+from app.models.dream import Dream, DreamComment, DreamGroup
 from app.models.group import GroupMember
 from app.models.safety import ContentModerationAction, ContentReport, UserBlock
 from app.models.user import User
 from app.schemas.safety import AdminModerationActionCreate, ReportCreate
+from app.services.push_service import send_report_push
 from app.services.user_service import delete_user_account
 
 
@@ -59,6 +60,7 @@ async def create_report(
         raise ConflictError(_already_reported_message(payload.target_type)) from exc
     await session.refresh(report)
     await _maybe_auto_hide(session, payload.target_type, payload.target_id)
+    await send_report_push(session, payload.target_type)
     return report
 
 
@@ -86,12 +88,35 @@ def _already_reported_message(target_type: str) -> str:
     return "이미 신고했어요."
 
 
+async def _other_viewers(session: AsyncSession, target_type: str, target_id: UUID) -> set[UUID]:
+    """Everyone who can open this card, comment or message, except the person who made it."""
+    if target_type == "chat":
+        message = await session.get(ChatMessage, target_id)
+        if message is None:
+            return set()
+        members = select(GroupMember.user_id).where(GroupMember.group_id == message.group_id)
+        return set(await session.scalars(members)) - {message.sender_id}
+
+    comment = await session.get(DreamComment, target_id) if target_type == "comment" else None
+    dream = await session.get(Dream, comment.dream_id if comment else target_id)
+    if dream is None:
+        return set()
+    members = (
+        select(GroupMember.user_id)
+        .join(DreamGroup, DreamGroup.group_id == GroupMember.group_id)
+        .where(DreamGroup.dream_id == dream.id)
+    )
+    author = comment.user_id if comment else dream.giver_id
+    return {dream.giver_id, dream.receiver_id, *await session.scalars(members)} - {author, None}
+
+
 async def _maybe_auto_hide(
     session: AsyncSession,
     target_type: str,
     target_id: UUID | None,
 ) -> None:
-    """Hide a dream/comment once enough *distinct* users have reported it.
+    """Hide content once more than half of the people who can see it, or
+    ``report_auto_hide_threshold`` people in all, have reported it.
 
     This is the unmanned safeguard: no operator is required to take obviously
     objectionable content out of circulation. The content is masked (not
@@ -103,13 +128,16 @@ async def _maybe_auto_hide(
     if threshold <= 0:
         return
 
-    distinct_reporters = await session.scalar(
-        select(func.count(distinct(ContentReport.reporter_id))).where(
-            ContentReport.target_type == target_type,
-            ContentReport.target_id == target_id,
+    reporters = set(
+        await session.scalars(
+            select(ContentReport.reporter_id).where(
+                ContentReport.target_type == target_type,
+                ContentReport.target_id == target_id,
+            )
         )
     )
-    if (distinct_reporters or 0) < threshold:
+    viewers = await _other_viewers(session, target_type, target_id)
+    if len(reporters) < threshold and len(reporters & viewers) * 2 <= len(viewers):
         return
 
     model = {"dream": Dream, "comment": DreamComment, "chat": ChatMessage}[target_type]

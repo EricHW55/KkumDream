@@ -24,9 +24,10 @@ class Settings(BaseSettings):
     app_jwt_expire_days: int = 30
     google_web_client_id: str | None = None
 
-    # Safety / moderation. When this many *distinct* users report the same dream
-    # or comment, it is auto-hidden (masked as "신고됨") without an operator. The
-    # admin token guards the read-only moderation endpoints.
+    # Safety / moderation. When this many *distinct* users, or more than half of the
+    # people who can see it, report the same dream, comment or message, it is
+    # auto-hidden (masked as "신고됨") without an operator. The admin token guards the
+    # moderation endpoints.
     report_auto_hide_threshold: int = 5
     admin_api_token: str | None = None
 
