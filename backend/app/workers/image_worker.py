@@ -3,7 +3,7 @@ import logging
 from datetime import UTC, datetime, timedelta
 from time import monotonic
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal
@@ -25,6 +25,13 @@ STALE_JOB_CHECK_SECONDS = 60
 # A running worker takes a new job within seconds; one left this long needs the web process.
 BACKUP_JOB_WAIT = timedelta(minutes=1)
 BACKUP_CHECK_SECONDS = 30
+# How long a card waits after each failed try. A short outage must not cost it its only picture.
+RETRY_WAITS = {
+    1: timedelta(minutes=1),
+    2: timedelta(minutes=10),
+    3: timedelta(hours=1),
+    4: timedelta(hours=6),
+}
 # Every card would be refused alike, for example until someone tops up the credit.
 SERVICE_RETRY_SECONDS = 300
 
@@ -61,7 +68,10 @@ async def run_once(min_wait: timedelta = timedelta()) -> bool:
                 AiGenerationJob.generation_type == "image",
                 AiGenerationJob.status == "pending",
                 AiGenerationJob.attempt_count < AiGenerationJob.max_attempts,
-                AiGenerationJob.updated_at <= func.now() - min_wait,
+                AiGenerationJob.updated_at
+                <= func.now()
+                - min_wait
+                - case(RETRY_WAITS, value=AiGenerationJob.attempt_count, else_=timedelta()),
             )
             .order_by(AiGenerationJob.created_at)
             .limit(1)
