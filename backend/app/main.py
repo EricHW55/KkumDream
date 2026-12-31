@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from app.api.router import api_router
 from app.core.config import settings
 from app.core.scheduler import run_billing_reconciliation_loop, run_midnight_cleanup_loop
+from app.core.watchdog import run_watchdog_loop
 from app.web_pages import (
     build_account_deletion_html,
     build_child_safety_html,
@@ -39,11 +40,17 @@ async def _lifespan(app: FastAPI):
         if billing_configured
         else None
     )
+    # Not on a developer's computer: a debugger pause or sleep would end the server.
+    watchdog_task = (
+        asyncio.create_task(run_watchdog_loop()) if settings.environment == "production" else None
+    )
     try:
         yield
     finally:
         tasks = [
-            task for task in (cleanup_task, image_backup_task, billing_task) if task is not None
+            task
+            for task in (cleanup_task, image_backup_task, billing_task, watchdog_task)
+            if task is not None
         ]
         for task in tasks:
             task.cancel()
